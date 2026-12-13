@@ -63,17 +63,23 @@ def end_allocation(session, device, ended_as, when=None):
     drop a borrow record, so nothing carries over to the next owner."""
     now = when or datetime.now(timezone.utc)
     close_active_history(session, device.id, None, ended_as, now)
+    abort_open_tests(session, device, f"Allocation ended: {ended_as}", now)
+    if isinstance(device.system_metrics, dict) and BORROW_KEY in device.system_metrics:
+        metrics = dict(device.system_metrics)
+        metrics.pop(BORROW_KEY, None)
+        device.system_metrics = metrics or None
+
+
+def abort_open_tests(session, device, reason, when=None):
+    """End every test still open on the device as aborted."""
+    now = when or datetime.now(timezone.utc)
     for execution in session.query(TestExecution).filter(
             TestExecution.device_id == device.id, TestExecution.end_time.is_(None)).all():
         if execution.end_time is not None:  # already ended in this session, e.g. as hung
             continue
         execution.end_time = now
         execution.status = "aborted"
-        execution.error_message = f"Allocation ended: {ended_as}"
-    if isinstance(device.system_metrics, dict) and BORROW_KEY in device.system_metrics:
-        metrics = dict(device.system_metrics)
-        metrics.pop(BORROW_KEY, None)
-        device.system_metrics = metrics or None
+        execution.error_message = reason
 
 
 def active_borrow(device):

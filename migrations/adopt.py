@@ -42,22 +42,38 @@ from alembic.migration import MigrationContext  # noqa: E402
 from sqlalchemy import inspect  # noqa: E402
 
 
-# Index differences are left out: index names differ between create_all()
-# and the migrations without changing behaviour. Everything else (tables,
-# columns, types, nullability, foreign keys, unique constraints) blocks.
-IGNORED = ("add_index", "remove_index")
+INDEX_OPS = ("add_index", "remove_index")
+
+
+def _index_key(index):
+    """What an index does, without its name: table, columns, uniqueness."""
+    table = index.table.name if index.table is not None else None
+    return (table, tuple(c.name for c in index.columns), bool(index.unique))
 
 
 def schema_differences(diffs):
-    """Readable lines for every difference that blocks stamping."""
+    """Readable lines for every difference that blocks stamping.
+
+    An index added under one name and removed under another, on the same
+    table and columns with the same uniqueness, is only a naming difference
+    between create_all() and the migrations, and is left out. Any other
+    index difference, a missing unique index above all, blocks."""
+    ops = [op for diff in diffs for op in (diff if isinstance(diff, list) else [diff])]
+    added = [_index_key(op[1]) for op in ops if op[0] == "add_index"]
+    removed = [_index_key(op[1]) for op in ops if op[0] == "remove_index"]
+    renamed = []
+    for key in added:
+        if key in removed:
+            removed.remove(key)
+            renamed.append(key)
     lines = []
-    for diff in diffs:
-        # Column changes come as a list of tuples for one column.
-        for op in (diff if isinstance(diff, list) else [diff]):
-            if op[0] in IGNORED:
+    for op in ops:
+        if op[0] in INDEX_OPS:
+            key = _index_key(op[1])
+            if key in renamed and (op[0] == "add_index" or key not in removed):
                 continue
-            detail = " ".join(str(getattr(part, "name", part)) for part in op[1:4] if part is not None)
-            lines.append(f"{op[0]} {detail}".strip())
+        detail = " ".join(str(getattr(part, "name", part)) for part in op[1:4] if part is not None)
+        lines.append(f"{op[0]} {detail}".strip())
     return lines
 
 
