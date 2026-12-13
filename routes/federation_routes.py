@@ -44,9 +44,15 @@ def url_problem(url):
     link-local or cloud-metadata addresses, and no loopback in production."""
     if not isinstance(url, str) or len(url) > 2048:
         return "url must be a string of at most 2048 characters"
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        port = parsed.port  # raises ValueError for a port that isn't 0-65535
+    except ValueError:
+        return "url is malformed (host or port)"
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "url must be http:// or https:// with a host"
+    if port == 0:
+        return "url port must be 1-65535"
     if parsed.username or parsed.password:
         return "url must not carry credentials"
     if parsed.query or parsed.fragment:

@@ -361,6 +361,19 @@ def acts_for(request, email: str) -> bool:
     return user.get("role") == ROLE_ADMIN or (bool(email) and user.get("email") == email)
 
 
+def current_account(email: str) -> dict:
+    """The account as it stands now, or None if it no longer exists:
+    a refresh re-reads it, so a removed or demoted user can't keep
+    minting tokens with an old role."""
+    stored = load_users().get(email)
+    if stored:
+        return {"email": email, "role": stored["role"], "name": stored.get("name", email)}
+    if demo_users_enabled() and email in DEMO_USERS:
+        demo = DEMO_USERS[email]
+        return {"email": email, "role": demo["role"], "name": demo["name"]}
+    return None
+
+
 def authenticate_user(email: str, password: str) -> dict:
     """
     Authenticate user with email/password.

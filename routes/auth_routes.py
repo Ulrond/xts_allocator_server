@@ -25,7 +25,7 @@
 from sanic import Blueprint
 from sanic.response import json
 import asyncio
-from auth import generate_token, verify_token, authenticate_user, ROLE_ADMIN, ROLE_ENGINEER, ROLE_READONLY
+from auth import generate_token, verify_token, authenticate_user, current_account, ROLE_ADMIN, ROLE_ENGINEER, ROLE_READONLY
 from rate_limiter import rate_limit
 from input_validation import validate_email, ValidationError
 from logging_config import get_logger
@@ -168,9 +168,16 @@ async def refresh_token_endpoint(request):
                 "message": "Refresh token required"
             }, status=400)
         
-        # Generate new access token
+        # Issue the token for the account as it is now, not as the old
+        # token remembers it: removed accounts get nothing.
         email = payload.get("email")
-        role = payload.get("role", ROLE_ENGINEER)
+        account = current_account(email)
+        if account is None:
+            return json({
+                "error": "Account not found",
+                "message": "Please login again"
+            }, status=401)
+        role = account["role"]
         access_token = generate_token(email, role, token_type="access")
         
         logger.info(f"Token refreshed for: {email}")
