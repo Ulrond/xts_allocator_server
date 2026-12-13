@@ -115,11 +115,11 @@ def test_run_sh_never_prompts_without_a_terminal_or_for_postgresql():
     body = script[script.index("setup_database() {"):script.index("\n}\n", script.index("setup_database() {"))]
     assert '[ "${DB_TYPE}" = "sqlite" ] && [ ! -f "${DB_FILE}" ]' in body
     assert "[ -t 0 ]" in body
-    block = script[script.index("# Which database config.py"):script.index('DB_FILE="$(sqlite_file)"') + 25]
-    out = subprocess.run(["bash", "-c", block + 'echo "$DB_TYPE|$DB_FILE"'], capture_output=True, text=True,
-                         env={"PATH": os.environ["PATH"], "SCRIPT_DIR": "/repo", "XTS_MODE": "development",
-                              "SQLITE_DB_PATH": "/srv/x.db"}).stdout.strip()
-    assert out == "sqlite|/srv/x.db"
-    out = subprocess.run(["bash", "-c", block + 'echo "$DB_TYPE|$DB_FILE"'], capture_output=True, text=True,
-                         env={"PATH": os.environ["PATH"], "SCRIPT_DIR": "/repo", "XTS_MODE": "production"}).stdout.strip()
-    assert out == "postgresql|"
+    start = script.index("# The database config.py will use")
+    block = script[start:script.index("\nfi\n", start) + 4]
+    def resolved(**env):
+        env.update(PATH=os.environ["PATH"], SCRIPT_DIR=str(ROOT))
+        return subprocess.run(["bash", "-c", block + 'echo "$DB_TYPE|$DB_FILE"'], capture_output=True,
+                              text=True, env=env).stdout.strip()
+    assert resolved(XTS_MODE="development", SQLITE_DB_PATH="/srv/x.db") == "sqlite|/srv/x.db"
+    assert resolved(XTS_MODE="production") == "postgresql|"

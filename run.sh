@@ -39,21 +39,26 @@ if [ "${XTS_MODE}" = "development" ] && [ -z "${SQLITE_DB_PATH}" ]; then
     export SQLITE_DB_PATH=xts_allocator.db
 fi
 
-# Which database config.py will use: production defaults to PostgreSQL.
-if [ -z "${DB_TYPE}" ]; then
-    if [ "${XTS_MODE}" = "production" ]; then DB_TYPE=postgresql; else DB_TYPE=sqlite; fi
-fi
-
-# The SQLite file, as config.py resolves it; empty for other databases.
-sqlite_file() {
-    [ "${DB_TYPE}" = "sqlite" ] || return 0
-    local path="${SQLITE_DB_PATH:-xts_allocator.db}"
-    case "${path}" in
-        /*) echo "${path}" ;;
-        *)  echo "${SCRIPT_DIR}/${path}" ;;
-    esac
+# The database config.py will use, asked of config.py itself (XTS_MODE or
+# XTS_ENV, DB_TYPE, SQLITE_DB_PATH, TEST_DB_PATH), so clean and the setup
+# checks act on the same file as the server: never a guess.
+resolve_database() {
+    local out
+    out="$(cd "${SCRIPT_DIR}" && python3 -c 'import os
+from config import config
+path = config.SQLITE_DB_PATH if config.DB_TYPE == "sqlite" else ""
+if path and path != ":memory:" and not os.path.isabs(path):
+    path = os.path.join(os.getcwd(), path)
+print(config.DB_TYPE)
+print(path)' 2>/dev/null)" || return 1
+    DB_TYPE="$(printf '%s\n' "${out}" | sed -n 1p)"
+    DB_FILE="$(printf '%s\n' "${out}" | sed -n 2p)"
 }
-DB_FILE="$(sqlite_file)"
+if ! resolve_database; then
+    DB_TYPE=""
+    DB_FILE=""
+    echo "Warning: could not ask config.py which database is in use; clean will not delete one." >&2
+fi
 
 # Demo logins (development and test only) need a password you choose:
 # none is kept in the code.
@@ -224,9 +229,9 @@ main() {
         test)
             # Override to test mode for running tests
             export XTS_MODE=test
-            export SQLITE_DB_PATH=xts_allocator_test.db
-            DB_TYPE=sqlite
-            DB_FILE="$(sqlite_file)"
+            export SQLITE_DB_PATH="${TEST_DB_PATH:-xts_allocator_test.db}"
+            export DB_TYPE=sqlite
+            resolve_database || { log_error "config.py could not be read"; exit 1; }
             setup_dev_repos
             setup_venv
             setup_database
