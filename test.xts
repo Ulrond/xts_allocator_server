@@ -1,0 +1,47 @@
+# Test suites for the XTS allocator server.
+#
+# From the repo root, register it once:
+#   xts alias add xts_allocator_server-server ./test.xts
+# then:
+#   xts xts_allocator_server-server test list
+#   xts xts_allocator_server-server test core [pytest args, e.g. -k borrow]
+#   xts xts_allocator_server-server test integration
+#
+# Needs the project venv (./run.sh setup) or python3 with requirements.txt.
+# Each run writes only under $XTS_RUN_DIR (a temporary folder if unset),
+# its test database included, so suites can run side by side.
+
+test:
+  description: Allocator server unit, route and end-to-end tests
+  core:
+    description: "L1-L3: state machine, validation, auth, rate limits, migrations and every route"
+    level: L1-L3
+    covers: state_machine.py lifecycle.py input_validation.py auth.py migrate.sh rate_limiter.py audit_log.py config.py models.py app.py routes/*.py migrations/**/*.py templates/*.html
+    command: |
+      run_dir="${XTS_RUN_DIR:-$(mktemp -d)}"; py=python3; [ -x venv/bin/python ] && py=venv/bin/python
+      TEST_DB_PATH="$run_dir/test.db" SQL_ECHO=false $py -m pytest -q -p no:cacheprovider --basetemp="$run_dir/tmp" --log-file="$run_dir/log" \
+        tests/test_state_machine.py tests/test_state_machine_unit.py tests/test_input_validation.py \
+        tests/test_route_input_validation.py tests/test_auth.py tests/test_rate_limiting.py \
+        tests/test_migrations.py tests/test_devices.py tests/test_racks.py tests/test_allocation.py \
+        tests/test_phase2_allocations.py tests/test_history.py tests/test_export.py tests/test_health.py \
+        tests/test_usage_stats.py tests/test_audit_log.py tests/test_security_review.py \
+        tests/test_review_followups.py tests/test_review_round3.py tests/test_review_round4.py tests/test_review_round5.py tests/test_review_round6.py tests/test_state_transitions_api.py \
+        tests/test_test_execution.py $@
+    params: {passthrough: true}
+  integration:
+    description: "L4: full lifecycle, concurrency, federation with a fake second server, and the xts contract"
+    level: L4
+    covers: routes/federation_routes.py routes/allocation_routes.py routes/test_routes.py allocator.xts
+    serial: true
+    command: |
+      run_dir="${XTS_RUN_DIR:-$(mktemp -d)}"; py=python3; [ -x venv/bin/python ] && py=venv/bin/python
+      TEST_DB_PATH="$run_dir/test.db" SQL_ECHO=false $py -m pytest -q -p no:cacheprovider --basetemp="$run_dir/tmp" --log-file="$run_dir/log" \
+        tests/test_workflow_e2e.py tests/test_concurrency.py tests/test_federation.py \
+        tests/test_xts_core_contract.py tests/test_allocator_xts.py $@
+    params: {passthrough: true}
+  list:
+    description: "List every suite, then every test"
+    command: |
+      py=python3; [ -x venv/bin/python ] && py=venv/bin/python
+      $py -c "import yaml;[print(k,v['level'],v['covers']) for k,v in yaml.safe_load(open('test.xts'))['test'].items() if isinstance(v,dict) and 'level' in v]" 2>/dev/null || grep -E '^  [a-z]+:|level:|covers:' test.xts
+      SQL_ECHO=false $py -m pytest --collect-only -q -p no:cacheprovider tests/
