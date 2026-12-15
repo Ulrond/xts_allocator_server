@@ -68,6 +68,7 @@ async def list_slots(request):
                 "labels": slot.tags.split(",") if slot.tags else [],
                 "state": slot.state,
                 "owner_email": slot.owner_email,
+                "configuration": slot.configuration or {},
                 "allocation_type": slot.allocation_type,
                 "allocation_expiry": slot.allocation_expiry.isoformat() if slot.allocation_expiry else None,
                 "make": slot.make,
@@ -159,6 +160,7 @@ async def list_slots_filters(request):
                 "labels": slot.tags.split(",") if slot.tags else [],
                 "state": slot.state,
                 "owner_email": slot.owner_email,
+                "configuration": slot.configuration or {},
                 "allocation_expiry": slot.allocation_expiry.isoformat() if slot.allocation_expiry else None,
                 "external_equipment": slot.external_equipment or [],
                 "slot_contents": slot.external_equipment or []
@@ -197,6 +199,8 @@ def update_slot_fields(slot, data, session):
         slot.host_ipv4 = data["host_ipv4"]
     if "control_uris" in data:
         slot.control_uris = data["control_uris"]
+    if "configuration" in data:
+        slot.configuration = data["configuration"] or {}
     if "external_equipment" in data:
         slot.external_equipment = normalize_external_equipment(data["external_equipment"])
     if "slot_contents" in data and "external_equipment" not in data:

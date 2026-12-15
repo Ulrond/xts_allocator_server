@@ -168,7 +168,25 @@ class TestDeviceCRUD:
         updated = next(s for s in list_response.json["slots"] if s["slot_id"] == sample_devices[0].id)
         assert "camera" in updated["labels"]
         assert updated["external_equipment"][0]["type"] == "camera"
-    
+
+    def test_update_device_configuration(self, test_client, sample_devices, auth_headers_engineer):
+        """A slot's configuration is stored and listed back."""
+        _, before = test_client.get("/list_slots")
+        slot = next(s for s in before.json["slots"] if s["slot_id"] == sample_devices[0].id)
+        assert slot["configuration"] == {}
+
+        config = {"hdmi": {"port": 2}, "power": "pdu-3"}
+        _, response = test_client.post(
+            "/update_slot",
+            json={"slot_id": sample_devices[0].id, "configuration": config},
+            headers=auth_headers_engineer
+        )
+        assert response.status == 200
+
+        _, after = test_client.post("/list_slots", json={"platform": sample_devices[0].platform})
+        updated = next(s for s in after.json["slots"] if s["slot_id"] == sample_devices[0].id)
+        assert updated["configuration"] == config
+
     def test_update_nonexistent_device(self, test_client, sample_devices, auth_headers_engineer):
         """Test updating non-existent device."""
         request, response = test_client.post(

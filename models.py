@@ -88,6 +88,7 @@ class Device(Base):
     
     # Allocation details
     owner_email = Column(String, nullable=True, index=True)
+    configuration = Column(JSON, nullable=True)  # Slot configuration, free-form
     allocation_type = Column(String, default="temporary", nullable=False)  # temporary (with expiry) or permanent (no expiry)
     allocation_expiry = Column(DateTime, nullable=True)  # When allocation expires (null for permanent)
     software_version = Column(String, nullable=True)  # Software version on device
