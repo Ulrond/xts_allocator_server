@@ -90,3 +90,32 @@ def test_an_expired_testing_box_with_a_test_running_is_left_to_the_test_check(db
     db_session.commit()
     assert (expired, timed_out) == (0, 0)
     assert db_session.get(Device, device.id).state == DeviceState.TESTING.value
+
+
+@pytest.mark.parametrize("stuck_state", [DeviceState.TESTING.value, DeviceState.BUSY.value])
+def test_a_borrow_ending_with_no_test_returns_the_box_allocated(test_client, sample_devices, as_user,
+                                                                  stuck_state):
+    from auth import ROLE_ENGINEER, generate_token
+    from models import SessionLocal
+    device_id = sample_devices[0].id
+    _, r = test_client.post("/allocate_permanent", json={"user": {"email": "owner@example.com"},
+                                                         "slot": {"id": device_id}},
+                            headers=as_user("owner@example.com"))
+    assert r.status == 200
+    borrower = {"Authorization": f"Bearer {generate_token('borrower@example.com', ROLE_ENGINEER)}"}
+    _, r = test_client.post("/borrow_slot", json={"user": {"email": "borrower@example.com"},
+                                                  "slot": {"id": device_id}, "duration": "1m"},
+                            headers=borrower)
+    assert r.status == 200, r.text
+    session = SessionLocal()
+    try:
+        session.get(Device, device_id).state = stuck_state  # moved by hand, no test started
+        session.commit()
+        _, returned, _ = expire_once(session, datetime.now(timezone.utc) + timedelta(minutes=5))
+        session.commit()
+        device = session.get(Device, device_id)
+        assert returned == 1
+        assert (device.owner_email, device.allocation_type, device.state) == \
+            ("owner@example.com", "permanent", DeviceState.ALLOCATED.value)
+    finally:
+        session.close()

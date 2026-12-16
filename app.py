@@ -93,6 +93,11 @@ def expire_once(session, now=None):
         # A borrow that runs out goes back to its original owner.
         if active_borrow(device):
             if restore_borrowed(session, device, state_after="borrow_expired", when=now):
+                # No test is running (checked above), so a busy or testing
+                # box goes back as allocated: left as it was, a permanent
+                # owner could neither start a test on it nor release it.
+                if device.state != DeviceState.ALLOCATED.value:
+                    transition_device(device, DeviceState.ALLOCATED.value, session)
                 returned += 1
                 logger.info(f"Borrow expired: device {device.id} returned to {device.owner_email}")
                 continue
