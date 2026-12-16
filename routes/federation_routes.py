@@ -76,27 +76,62 @@ def _address_problem(ip, shown, local_ok):
     return None
 
 
-async def fetch_problem(url):
-    """Check where a registered server's host name points now, just before
-    the master fetches from it: a name can point at a forbidden address
-    even when the URL itself passed url_problem()."""
+async def resolve_for_fetch(url):
+    """Resolve a registered server's host once, just before the master
+    fetches from it, and return (problem, address). A name can point at a
+    forbidden address even when the URL itself passed url_problem(), so
+    every address it resolves to is checked. The fetch then connects to
+    the address checked here (pinned_get), never to a second lookup that
+    could answer differently. address is None when the name doesn't
+    resolve: the fetch itself then reports the server unreachable."""
     problem = url_problem(url)
     if problem:
-        return problem
-    host = urlparse(url).hostname
-    port = urlparse(url).port
+        return problem, None
+    parsed = urlparse(url)
+    host = parsed.hostname
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     local_ok = Config.MODE in ("development", "test")
     try:
+        ipaddress.ip_address(host)
+        return None, host  # a literal address: nothing to look up
+    except ValueError:
+        pass
+    try:
         infos = await asyncio.get_running_loop().run_in_executor(
-            None, lambda: socket.getaddrinfo(host, port or 80, proto=socket.IPPROTO_TCP))
+            None, lambda: socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP))
     except socket.gaierror:
-        return None  # unresolvable: the fetch itself reports it unreachable
+        return None, None
+    addresses = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
         problem = _address_problem(ip, f"{host} ({ip})", local_ok)
         if problem:
-            return problem
-    return None
+            return problem, None
+        addresses.append(str(ip))
+    return None, (addresses[0] if addresses else None)
+
+
+async def fetch_problem(url):
+    """Why a registered server can't be fetched from now, or None."""
+    problem, _ = await resolve_for_fetch(url)
+    return problem
+
+
+async def pinned_get(client, url, path, address):
+    """GET url+path from the address resolve_for_fetch() checked. The Host
+    header and, for https, the TLS server name and certificate check stay
+    on the registered host name. Redirects are not followed."""
+    parsed = urlparse(url)
+    if address is None:
+        return await client.get(f"{url}{path}", follow_redirects=False)
+    shown = f"[{address}]" if ":" in address else address
+    netloc = shown if parsed.port is None else f"{shown}:{parsed.port}"
+    host_header = parsed.hostname if parsed.port is None else f"{parsed.hostname}:{parsed.port}"
+    return await client.get(
+        parsed._replace(netloc=netloc).geturl() + path,
+        headers={"Host": host_header},
+        extensions={"sni_hostname": parsed.hostname},
+        follow_redirects=False)
 
 
 @federation_routes.post("/register")
@@ -319,14 +354,14 @@ async def get_server_devices(request, server_id):
         if server.status != "online":
             return json({"error": f"Server {server.name} is {server.status}"}, status=503)
         
-        problem = await fetch_problem(server.url)
+        problem, address = await resolve_for_fetch(server.url)
         if problem:
             return json({"error": f"Server {server.name} cannot be fetched: {problem}"}, status=400)
 
         # Proxy request to slave server
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(f"{server.url}/list_slots")
+                response = await pinned_get(client, server.url, "/list_slots", address)
                 
                 if response.status_code == 200:
                     data = response.json()
@@ -374,12 +409,12 @@ async def list_all_federated_devices(request):
         # Query each server for devices
         async with httpx.AsyncClient(timeout=10.0) as client:
             for server in servers:
-                problem = await fetch_problem(server.url)
+                problem, address = await resolve_for_fetch(server.url)
                 if problem:
                     server_errors.append({"server": server.name, "error": problem})
                     continue
                 try:
-                    response = await client.get(f"{server.url}/list_slots")
+                    response = await pinned_get(client, server.url, "/list_slots", address)
                     
                     if response.status_code == 200:
                         data = response.json()

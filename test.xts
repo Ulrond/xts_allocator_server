@@ -25,7 +25,7 @@ test:
         tests/test_migrations.py tests/test_devices.py tests/test_racks.py tests/test_allocation.py \
         tests/test_phase2_allocations.py tests/test_history.py tests/test_export.py tests/test_health.py \
         tests/test_usage_stats.py tests/test_audit_log.py tests/test_security_review.py \
-        tests/test_review_followups.py tests/test_review_round3.py tests/test_review_round4.py tests/test_review_round5.py tests/test_review_round6.py tests/test_state_transitions_api.py \
+        tests/test_review_followups.py tests/test_review_round3.py tests/test_review_round4.py tests/test_review_round5.py tests/test_review_round6.py tests/test_review_round7.py tests/test_state_transitions_api.py \
         tests/test_test_execution.py $@
     params: {passthrough: true}
   integration:
