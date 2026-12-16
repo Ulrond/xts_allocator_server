@@ -82,8 +82,9 @@ async def resolve_for_fetch(url):
     forbidden address even when the URL itself passed url_problem(), so
     every address it resolves to is checked. The fetch then connects to
     the address checked here (pinned_get), never to a second lookup that
-    could answer differently. address is None when the name doesn't
-    resolve: the fetch itself then reports the server unreachable."""
+    could answer differently. A name that doesn't resolve, or resolves
+    to nothing, is a problem too: the fetch never looks the name up
+    itself, so there is always a checked address to connect to."""
     problem = url_problem(url)
     if problem:
         return problem, None
@@ -100,7 +101,7 @@ async def resolve_for_fetch(url):
         infos = await asyncio.get_running_loop().run_in_executor(
             None, lambda: socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP))
     except socket.gaierror:
-        return None, None
+        return f"{host} does not resolve", None
     addresses = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
@@ -108,7 +109,9 @@ async def resolve_for_fetch(url):
         if problem:
             return problem, None
         addresses.append(str(ip))
-    return None, (addresses[0] if addresses else None)
+    if not addresses:
+        return f"{host} does not resolve", None
+    return None, addresses[0]
 
 
 async def fetch_problem(url):
@@ -121,9 +124,10 @@ async def pinned_get(client, url, path, address):
     """GET url+path from the address resolve_for_fetch() checked. The Host
     header and, for https, the TLS server name and certificate check stay
     on the registered host name. Redirects are not followed."""
+    if not address:
+        # Never fall back to the client's own lookup of the host name.
+        raise ValueError(f"no checked address for {url}")
     parsed = urlparse(url)
-    if address is None:
-        return await client.get(f"{url}{path}", follow_redirects=False)
     shown = f"[{address}]" if ":" in address else address
     netloc = shown if parsed.port is None else f"{shown}:{parsed.port}"
     host_header = parsed.hostname if parsed.port is None else f"{parsed.hostname}:{parsed.port}"

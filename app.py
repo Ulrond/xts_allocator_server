@@ -75,17 +75,19 @@ def expire_once(session, now=None):
     now = now or datetime.now(timezone.utc)
     expired = returned = timed_out = 0
 
-    # 1. Expired allocations (devices in testing are left to the test checks).
-    # Busy boxes expire too, unless a test is running on them.
+    # 1. Expired allocations. A busy or testing box with an open test is
+    # left to the hung-test check below; one without (an admin can move a
+    # box to testing by hand) expires like any other.
     expired_devices = session.query(Device).filter(
-        Device.state.in_([DeviceState.ALLOCATED.value, DeviceState.BUSY.value]),
+        Device.state.in_([DeviceState.ALLOCATED.value, DeviceState.BUSY.value,
+                          DeviceState.TESTING.value]),
         Device.allocation_type == "temporary",
         Device.allocation_expiry.isnot(None),
     ).all()
     for device in expired_devices:
         if ensure_utc(device.allocation_expiry) > now:
             continue
-        if device.state == DeviceState.BUSY.value and session.query(TestExecution).filter(
+        if device.state != DeviceState.ALLOCATED.value and session.query(TestExecution).filter(
                 TestExecution.device_id == device.id, TestExecution.end_time.is_(None)).first():
             continue  # the hung-test check handles it
         # A borrow that runs out goes back to its original owner.
