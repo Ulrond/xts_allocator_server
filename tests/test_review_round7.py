@@ -25,6 +25,7 @@
 from the address it checked, never from a second lookup of the name."""
 
 import json
+import ipaddress
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -99,6 +100,18 @@ async def test_the_fetch_uses_the_checked_address_not_a_second_lookup(monkeypatc
 async def test_a_literal_address_is_not_looked_up(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: pytest.fail("looked up"))
     assert await federation_routes.resolve_for_fetch("http://192.0.2.7:5000") == (None, "192.0.2.7")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("address", ["::ffff:169.254.169.254", "::ffff:127.0.0.1"])
+async def test_mapped_dns_answer_is_refused(monkeypatch, address):
+    monkeypatch.setattr(federation_routes.Config, "MODE", "production")
+    for flag in ("is_link_local", "is_loopback", "is_unspecified", "is_multicast"):
+        monkeypatch.setattr(ipaddress.IPv6Address, flag, property(lambda self: False))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, 80, 0, 0))])
+    problem, resolved = await federation_routes.resolve_for_fetch("http://slave.example:5000")
+    assert problem and resolved is None
 
 
 @pytest.mark.asyncio

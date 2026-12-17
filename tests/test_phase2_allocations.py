@@ -22,6 +22,10 @@
 
 from datetime import timezone
 
+import pytest
+
+from models import Device
+
 
 class TestPermanentAllocations:
     """Test permanent allocation features."""
@@ -79,6 +83,26 @@ class TestPermanentAllocations:
         
         assert response.status == 400
         assert "'id' must be provided" in response.json["message"]
+
+    @pytest.mark.parametrize("kind", ["boolean", "float", "negative", "nonnumeric"])
+    def test_permanent_invalid_id_does_not_allocate(
+            self, test_client, sample_devices, auth_headers_engineer, db_session, kind):
+        device_id = sample_devices[0].id
+        bad_id = {"boolean": True, "float": float(device_id),
+                  "negative": -1, "nonnumeric": "bad"}[kind]
+        _, response = test_client.post("/allocate_permanent", json={
+            "user": {"email": "engineer@example.com"}, "slot": {"id": bad_id}},
+            headers=auth_headers_engineer)
+        assert response.status == 400
+        db_session.expire_all()
+        assert db_session.get(Device, device_id).state == "free"
+
+    def test_permanent_accepts_a_numeric_string_id(self, test_client, sample_devices, auth_headers_engineer):
+        device_id = sample_devices[0].id
+        _, response = test_client.post("/allocate_permanent", json={
+            "user": {"email": "engineer@example.com"}, "slot": {"id": str(device_id)}},
+            headers=auth_headers_engineer)
+        assert response.status == 200 and response.json["slot_id"] == device_id
     
     def test_allocate_permanent_device_not_found(self, test_client, auth_headers_engineer):
         """Test permanent allocation with nonexistent device."""

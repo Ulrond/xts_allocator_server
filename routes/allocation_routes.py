@@ -750,7 +750,10 @@ async def allocate_permanent(request):
         if not slot_params.get("id"):
             return json({"message": "'id' must be provided for permanent allocation"}, status=400)
         
-        slot_id = slot_params["id"]
+        try:
+            slot_id = validate_integer(slot_params["id"], "slot_id", min_value=1)
+        except ValidationError as e:
+            return json({"error": str(e)}, status=400)
         slot = session.query(Device).filter(Device.id == slot_id).first()
         
         if not slot:

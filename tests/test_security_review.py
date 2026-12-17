@@ -27,6 +27,7 @@ dashboard escapes what it shows."""
 import os
 
 import json
+import ipaddress
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -178,6 +179,30 @@ class TestFederation:
         monkeypatch.setattr(Config, "MODE", "production")
         assert url_problem("http://127.0.0.1:5000")
         assert url_problem("http://localhost:5000")
+
+    @pytest.mark.parametrize("address", [
+        "::ffff:169.254.169.254", "::ffff:127.0.0.1",
+        "::ffff:0.0.0.0", "::ffff:224.0.0.1",
+    ])
+    def test_mapped_address_rejected_on_register(
+            self, test_client, auth_headers_admin, monkeypatch, address):
+        monkeypatch.setattr(Config, "MODE", "production")
+        monkeypatch.setattr(auth, "check_startup_security", lambda: [])
+        for flag in ("is_link_local", "is_loopback", "is_unspecified", "is_multicast"):
+            monkeypatch.setattr(ipaddress.IPv6Address, flag, property(lambda self: False))
+        _, response = test_client.post("/register",
+            json={"name": "mapped", "url": f"http://[{address}]:5000"},
+            headers=auth_headers_admin)
+        assert response.status == 400
+
+    def test_mapped_loopback_allowed_in_test_mode(self, monkeypatch):
+        monkeypatch.setattr(Config, "MODE", "test")
+        assert url_problem("http://[::ffff:127.0.0.1]:5000") is None
+        assert url_problem("http://[::ffff:169.254.169.254]:5000")
+
+    def test_mapped_lab_address_allowed_in_production(self, monkeypatch):
+        monkeypatch.setattr(Config, "MODE", "production")
+        assert url_problem("http://[::ffff:192.0.2.5]:5000") is None
 
     def test_lab_address_accepted(self):
         assert url_problem("http://192.0.2.5:5000") is None

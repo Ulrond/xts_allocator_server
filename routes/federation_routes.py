@@ -71,6 +71,8 @@ def url_problem(url):
 
 
 def _address_problem(ip, shown, local_ok):
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     if ip.is_link_local or ip.is_unspecified or ip.is_multicast or (ip.is_loopback and not local_ok):
         return f"url address {shown} is not allowed"
     return None
