@@ -117,6 +117,7 @@ command_groups:
       - annotate_box
       - label_box
       - set_slot_contents
+      - set_device_config
 
 # Shared formatter functions (reusable via {{function_name}} syntax)
 functions:
@@ -1868,6 +1869,48 @@ set_slot_contents:
       -H "Authorization: Bearer ${XTS_ALLOCATOR_TOKEN}" \
       -H "Content-Type: application/json" \
       -d "$PAYLOAD"
+  params:
+    passthrough: true
+
+set_device_config:
+  description: |
+    Keep a device configuration with a slot; whoever allocates it is given it
+
+    Usage: xts allocator set_device_config <slot_id> <YAML file | http(s) address | --clear>
+
+    No login is needed to read the configuration of a box in use: put no password in it.
+
+    Examples:
+      xts allocator set_device_config 5 ./box.yml
+      xts allocator set_device_config 5 https://configs.example.com/box.yml
+      xts allocator set_device_config 5 --clear
+  command: |
+    if [ -z "${XTS_ALLOCATOR_TOKEN:-}" ]; then
+      echo "Error: set_device_config requires XTS_ALLOCATOR_TOKEN."
+      exit 1
+    fi
+    PAYLOAD=$(python3 -c "
+    import json, sys
+    if len(sys.argv) != 3 or not sys.argv[1].isdigit():
+        sys.exit('Usage: xts allocator set_device_config <slot_id> <YAML file | http(s) address | --clear>')
+    given = sys.argv[2]
+    if given == '--clear':
+        config = None
+    elif given.startswith(('http://', 'https://')):
+        config = given
+    else:
+        try:
+            config = open(given, encoding='utf-8').read()
+        except (OSError, ValueError) as error:
+            sys.exit('Error: cannot read ' + given + ': ' + str(error))
+        if not config.strip():
+            sys.exit('Error: ' + given + ' is empty; use --clear to remove the configuration')
+    print(json.dumps({'slot_id': int(sys.argv[1]), 'device_config': config}))
+    " "$@") || exit 1
+    printf '%s' "$PAYLOAD" | curl -s -X POST ${XTS_ALLOCATOR_SERVER:-http://localhost:5000}/update_slot \
+      -H "Authorization: Bearer ${XTS_ALLOCATOR_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d @-
   params:
     passthrough: true
 

@@ -6,7 +6,7 @@ from state_machine import DeviceState
 from rate_limiter import rate_limit, user_email_identifier
 from audit_log import audited
 from auth import require_auth, get_user_from_request, ROLE_ENGINEER, ROLE_ADMIN
-from input_validation import validate_string, ValidationError
+from input_validation import validate_device_config, validate_string, ValidationError
 
 from routes.utils import build_target_id, normalize_tags
 
@@ -197,6 +197,8 @@ def update_slot_fields(slot, data, session):
         slot.host_ipv4 = data["host_ipv4"]
     if "control_uris" in data:
         slot.control_uris = data["control_uris"]
+    if "device_config" in data:
+        slot.device_config = data["device_config"]
     if "external_equipment" in data:
         slot.external_equipment = normalize_external_equipment(data["external_equipment"])
     if "slot_contents" in data and "external_equipment" not in data:
@@ -219,6 +221,7 @@ async def add_slot(request):
         try:
             data["rackName"] = _coerce_str(data["rackName"], "rackName")
             data["slotName"] = _coerce_str(data["slotName"], "slotName")
+            data["device_config"] = validate_device_config(data.get("device_config"))
         except ValidationError as e:
             return json({"error": str(e)}, status=400)
 
@@ -250,6 +253,7 @@ async def add_slot(request):
             model=data.get("model"),
             host_ipv4=data.get("host_ipv4"),
             control_uris=data.get("control_uris"),
+            device_config=data["device_config"],
             external_equipment=normalize_external_equipment(
                 data.get("external_equipment", data.get("slot_contents"))
             )
@@ -287,10 +291,18 @@ async def update_slot_info(request):
         if not slot:
             return json({"error": "Slot not found"}, status=404)
 
+        reply = {"message": "Slot updated successfully"}
+        if "device_config" in data:
+            try:
+                data["device_config"] = validate_device_config(data["device_config"])
+            except ValidationError as e:
+                return json({"error": str(e)}, status=400)
+            reply["device_config"] = data["device_config"]
+
         update_slot_fields(slot, data, session)
         session.commit()
         
-        return json({"message": "Slot updated successfully"}, status=200)
+        return json(reply, status=200)
 
     except Exception as e:
         session.rollback()

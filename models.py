@@ -79,6 +79,10 @@ class Device(Base):
     # Example: [{"type": "camera", "name": "Axis", "model": "...", "notes": "..."}]
     external_equipment = Column(JSON, nullable=True)
     
+    # Device configuration: a mapping, or the web address of one as a string.
+    # Example: {"soc_vendor": "...", "test": {"streams": [{"name": "...", "address": "https://..."}]}}
+    device_config = Column(JSON(none_as_null=True), nullable=True)
+    
     # Allocation and state management
     platform = Column(String, nullable=True, index=True)  # e.g., "Cisco", "Dell"
     tags = Column(String, nullable=True)  # Comma-separated for now, consider proper tagging later

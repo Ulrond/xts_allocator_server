@@ -546,6 +546,10 @@ def generate_openapi_spec() -> Dict[str, Any]:
                     "serial_number": {"type": "string", "maxLength": 100},
                     "host_mac": {"type": "string", "maxLength": 17},
                     "host_ipv4": {"type": "string", "maxLength": 15},
+                    "device_config": {
+                        "description": "Device configuration: a mapping, YAML text of one, or its http(s) address",
+                        "oneOf": [{"type": "object"}, {"type": "string", "maxLength": 65536}]
+                    },
                     "tags": {"type": "array", "items": {"type": "string"}}
                 }
             },

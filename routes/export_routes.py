@@ -24,6 +24,7 @@ from sanic import Blueprint
 from sanic.response import text, json as json_response
 from models import SessionLocal, Device, Rack
 import yaml
+from copy import deepcopy
 from datetime import datetime, timezone
 
 from routes.utils import build_target_id
@@ -63,6 +64,21 @@ def _get_allocated_devices(session, request):
     return query.all()
 
 
+def _held_config(device):
+    """The device configuration of a slot someone holds. The exports need no
+    login, so a free slot's is not given out."""
+    return device.device_config if device.owner_email else None
+
+
+def _laid_over(base, config):
+    """A copy of base with the values of config in place of its own."""
+    merged = dict(base)
+    for key, value in config.items():
+        both = isinstance(value, dict) and isinstance(merged.get(key), dict)
+        merged[key] = _laid_over(merged[key], value) if both else deepcopy(value)
+    return merged
+
+
 def _build_platform_profiles(devices, request):
     """Build platform-centric deviceConfig profiles for python_raft."""
     default_target_directory = request.args.get("target_directory", "/opt/VTS/")
@@ -98,7 +114,8 @@ def _build_platform_profiles(devices, request):
             "device_id": device.id,
             "target_id": build_target_id(device),
             "rack": device.rack.name if device.rack else None,
-            "slot": device.slot_name
+            "slot": device.slot_name,
+            "device_config": _held_config(device)
         }
 
         # Backward compatible per-device section for consumers expecting older shape.
@@ -113,6 +130,9 @@ def _build_platform_profiles(devices, request):
                 "streams_download_url": request.args.get("streams_download_url", default_streams_url)
             }
         }
+        config = _held_config(device)
+        if isinstance(config, dict):
+            legacy_device_config[cpe_key] = _laid_over(legacy_device_config[cpe_key], config)
 
     return {
         "schema_version": "2.0",
@@ -294,7 +314,8 @@ async def export_raft_config(request):
                         "host_ipv6": device.host_ipv6
                     },
                     "control_uris": device.control_uris or {},
-                    "external_equipment": device.external_equipment or []
+                    "external_equipment": device.external_equipment or [],
+                    "device_config": _held_config(device)
                 },
                 "rack": {
                     "id": device.rack_id,
@@ -403,6 +424,7 @@ async def export_python_raft_config(request):
                 },
                 "control": device.control_uris or {},
                 "external_equipment": device.external_equipment or [],
+                "device_config": _held_config(device),
                 "firmware": device.firmware,
                 "tags": device.tags.split(",") if device.tags else [],
                 "allocation": {

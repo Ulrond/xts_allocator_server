@@ -120,7 +120,8 @@ def allocate_device(session, slot, user, duration_minutes, allocation_expiry):
         "slotName": slot.slot_name,
         "state": slot.state,
         "owner_email": slot.owner_email,
-        "allocation_history_id": history.id
+        "allocation_history_id": history.id,
+        "device_config": slot.device_config
     }
     if allocation_expiry:
         response["allocation_expiry"] = allocation_expiry.isoformat()
@@ -504,7 +505,8 @@ async def borrow_slot(request):
             "borrowed_from_email": original_owner,
             "borrow_expires": borrow_expiry.isoformat(),
             "duration_minutes": duration_minutes,
-            "allocation_history_id": borrow_history.id
+            "allocation_history_id": borrow_history.id,
+            "device_config": slot.device_config
         }, status=200)
 
     except Exception as e:
@@ -802,7 +804,8 @@ async def allocate_permanent(request):
             "state": slot.state,
             "owner_email": slot.owner_email,
             "allocation_type": "permanent",
-            "allocation_history_id": history.id
+            "allocation_history_id": history.id,
+            "device_config": slot.device_config
         }
         return json(response, status=200)
 

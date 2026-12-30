@@ -27,8 +27,12 @@ Provides validation for common input patterns to prevent injection attacks
 and ensure data integrity.
 """
 
+import json
 import re
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, List, Optional, Union
+from urllib.parse import urlsplit
+
+import yaml
 
 
 class ValidationError(Exception):
@@ -284,3 +288,67 @@ def sanitize_json_string(value: str, max_length: int = 10000) -> str:
         )
     
     return value.strip()
+
+
+# The most text a device configuration may hold.
+MAX_DEVICE_CONFIG = 64 * 1024
+
+
+def validate_device_config(value: Any) -> Union[Dict[str, Any], str, None]:
+    """
+    Validate a slot's device configuration.
+
+    Args:
+        value: A mapping, YAML text of one, or the http(s) address of one.
+            None or empty text clears it.
+
+    Returns:
+        The mapping, the address, or None
+
+    Raises:
+        ValidationError: If it is none of these
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        if len(value) > MAX_DEVICE_CONFIG:
+            raise ValidationError(f"device_config is longer than {MAX_DEVICE_CONFIG} characters")
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://\S*$", value):
+            return _config_address(value)
+        value = _config_yaml(value)
+    if not isinstance(value, dict):
+        raise ValidationError("device_config must be a mapping, YAML text of one, or its http(s) address")
+    try:
+        text = json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as e:
+        raise ValidationError("device_config may hold only text, numbers, true, false, lists and mappings") from e
+    if len(text) > MAX_DEVICE_CONFIG:
+        raise ValidationError(f"device_config is longer than {MAX_DEVICE_CONFIG} characters")
+    return json.loads(text)
+
+
+def _config_address(value: str) -> str:
+    try:
+        address = urlsplit(value)
+        usable = address.scheme.lower() in ("http", "https") and address.hostname
+    except ValueError:
+        usable = False
+    if not usable:
+        raise ValidationError("device_config has an address that is not http or https")
+    if "@" in address.netloc:
+        raise ValidationError("device_config has an address with a login in it")
+    return value
+
+
+def _config_yaml(value: str) -> Any:
+    try:
+        # A few aliases can stand for gigabytes of text.
+        if any(isinstance(token, yaml.AliasToken) for token in yaml.scan(value, Loader=yaml.SafeLoader)):
+            raise ValidationError("device_config may not use YAML aliases (*name)")
+        return yaml.safe_load(value)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark else ""
+        raise ValidationError(f"device_config is not valid YAML{where}") from e
+    except (RecursionError, ValueError) as e:
+        raise ValidationError("device_config is not valid YAML") from e
