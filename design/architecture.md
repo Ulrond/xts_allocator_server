@@ -139,6 +139,7 @@ no concept of a shared "device template" today (see
 | | `host_mac`, `host_ipv4`, `host_ipv6` | strings | |
 | **config** | `control_uris` | **JSON** | per-device control endpoints (e.g. serial console URL, IPMI, PDU port) |
 | | `external_equipment` | **JSON** | array describing attached test gear — see [5-what-you-can-store](#5-what-you-can-store) |
+| | `device_config` | **JSON** | the device configuration given to whoever allocates the slot, or its web address |
 | **lifecycle** | `state` | enum string, indexed | `free` / `allocated` / `busy` / `resetting` / `maintenance` / `offline` (see [4-allocation-lifecycle](#4-allocation-lifecycle)) |
 | | `state_changed_at` | datetime | UTC |
 | | `owner_email` | string?, indexed | who currently holds it; cleared on dealloc |
@@ -288,7 +289,7 @@ Stores name, location, building, description.
 
 First-class entity. One row per physical slot. See
 [3-2-device-a-slot-in-a-rack](#3-2-device-a-slot-in-a-rack) for the
-field list. Per-device config lives in three JSON fields:
+field list. Per-device config lives in four JSON fields:
 
 - **`control_uris`** — how to reach the box. E.g.
   ```json
@@ -306,6 +307,9 @@ field list. Per-device config lives in three JSON fields:
     {"type": "power_meter", "name": "PM-200", "port": "/dev/ttyUSB2"}
   ]
   ```
+- **`device_config`** — what a client needs to know of the box, or the web
+  address of it. Given to whoever allocates the slot; see
+  [device configuration](./endpoints.md#device-configuration).
 - **`system_metrics`** — last-reported runtime telemetry (CPU%,
   memory, uptime, anything). Pushed by `POST /report_status`.
 
@@ -313,7 +317,7 @@ field list. Per-device config lives in three JSON fields:
 
 **Important caveat — there is no shared device-config template entity
 today.** Each device row carries its own copy of `control_uris` /
-`external_equipment`. If you have 50 identical boxes, you store the
+`external_equipment` / `device_config`. If you have 50 identical boxes, you store the
 same JSON 50 times.
 
 Two ways forward, neither implemented yet:

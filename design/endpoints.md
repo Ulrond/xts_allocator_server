@@ -153,6 +153,7 @@ Adds a new slot in the database.
 - **`state`** (string, optional, default: "free"): The state of the slot
   ("free" or "allocated").
 - **`owner_email`** (string, optional): The email of the owner (if allocated).
+- **`device_config`** (object or string, optional): The [device configuration](#device-configuration).
 
 **Response:**
 
@@ -200,6 +201,7 @@ specified fields will be updated.
 - **`state`** (string, optional, default: "free"): The new state of the
   slot ("free" or "allocated").
 - **`owner_email`** (string, optional): The updated owner email (if allocated).
+- **`device_config`** (object or string, optional): The [device configuration](#device-configuration). `null` clears it, and the reply holds what was kept.
 
 **Response:**
 
@@ -234,6 +236,32 @@ specified fields will be updated.
       "message": "Database error message."
   }
   ```
+
+### Device configuration
+
+What a client needs to know of the box beyond its address, kept with its slot. It is one of:
+
+- a mapping, as JSON or as YAML text, of at most 64 KiB and without YAML aliases;
+- the `http` or `https` address of a file that holds one. The server never fetches it: the client does.
+
+```yaml
+soc_vendor: example
+test:
+  streams:
+    - name: News in HLS
+      address: https://streams.example.com/news/main.m3u8
+```
+
+| Where | What it holds, while the slot is held |
+| --- | --- |
+| The reply of `/allocate_slot`, `/allocate_permanent` and `/borrow_slot` | `device_config` |
+| `/export/raft_config` | `allocations[].device.device_config` |
+| `/export/python_raft_config` | `device_config.devices[].device_config` |
+| `/export/python_raft_device_profile` | `deviceConfig.devices.<cpe>.device_config`; a mapping is also laid over `legacyDeviceConfig.<cpe>`, key by key |
+
+It is `null` when the slot has none, and in an export when nobody holds the slot. The slot lists never show it. The exports need no login, so it must hold no password.
+
+`xts allocator set_device_config <slot_id> <YAML file | address | --clear>` sets it.
 
 ---
 
