@@ -224,12 +224,72 @@
         .refresh-btn {
             margin-left: auto;
         }
+
+        header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+        .account { display: flex; align-items: center; gap: 0.6rem; }
+
+        button.plain, button.danger {
+            padding: 0.4rem 0.9rem;
+            background: white;
+            color: #1f618d;
+            border: 1px solid #2980b9;
+        }
+        button.plain:hover { background: #eaf2f8; }
+        button.danger { color: #b03a2e; border-color: #b03a2e; }
+        button.danger:hover { background: #fdedec; }
+        button:disabled { opacity: 0.6; cursor: default; }
+        button:focus-visible, input:focus-visible, .device-card:focus-visible { outline: 3px solid #f39c12; outline-offset: 2px; }
+        .device-card button { margin-top: 0.7rem; }
+
+        .scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+        th, td { text-align: left; padding: 0.8rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+        th { font-size: 0.85rem; color: #5f6a6a; border-bottom-width: 2px; }
+        td.actions { white-space: nowrap; text-align: right; }
+
+        .result { display: block; margin: 0.2rem 0 0.5rem; font-size: 0.88rem; overflow-wrap: anywhere; }
+        .result.ok { color: #1e8449; }
+        .result.bad { color: #b03a2e; }
+        .result.unsure { color: #935116; }
+
+        dialog {
+            margin: auto;
+            width: min(40rem, calc(100vw - 2rem));
+            max-height: calc(100vh - 2rem);
+            overflow-y: auto;
+            padding: 1.8rem;
+            border: none;
+            border-radius: 8px;
+        }
+        dialog::backdrop { background: rgba(0,0,0,0.5); }
+        dialog h2 { margin-bottom: 1rem; color: #2c3e50; }
+        dialog fieldset { border: none; margin-top: 1rem; }
+        dialog legend { font-weight: 600; margin-bottom: 0.3rem; color: #2c3e50; }
+        dialog label { display: block; line-height: 1.6; }
+        dialog input:not([type=checkbox]):not([type=radio]) {
+            width: 100%;
+            padding: 0.5rem 0.7rem;
+            border: 1px solid #aaa;
+            border-radius: 4px;
+            font-size: 0.95rem;
+        }
+        dialog .hint { color: #5f6a6a; font-size: 0.85rem; margin-left: 1.6rem; }
+        dialog .inset { margin: 0.3rem 0 0.3rem 1.6rem; }
+        dialog .stream { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0.6rem; margin-bottom: 0.5rem; }
+        dialog .stream .result { grid-column: 1 / -1; margin: 0; }
+        dialog .buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.4rem; }
+        dialog .buttons .left { margin-right: auto; }
+        dialog .buttons button { padding: 0.6rem 1.2rem; }
+        [hidden] { display: none !important; }
     </style>
 </head>
 <body>
     <header>
-        <h1>🎯 XTS Allocator Dashboard</h1>
-        <p>Device Allocation & Management System</p>
+        <div>
+            <h1>🎯 XTS Allocator Dashboard</h1>
+            <p>Device Allocation & Management System</p>
+        </div>
+        <div class="account" id="account"></div>
     </header>
     
     <div class="container">
@@ -281,8 +341,18 @@
                 <div class="loading">Loading devices...</div>
             </div>
         </div>
+
+        <div class="devices-section" id="serversSection" hidden>
+            <div style="display: flex; align-items: center; margin-bottom: 1.5rem;">
+                <h2 style="margin: 0;">Stream Servers</h2>
+                <button class="refresh-btn" id="addServer" hidden>Add stream server</button>
+            </div>
+            <div class="scroll" id="serversContainer"></div>
+        </div>
     </div>
-    
+
+    <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+
     <script>
         // Every value from the server is escaped before it goes into HTML.
         function esc(value) {
@@ -303,7 +373,8 @@
                 
                 updateStats();
                 populatePlatformFilter();
-                renderDevices(allDevices);
+                filterDevices();
+                await loadServers();
             } catch (error) {
                 document.getElementById('devicesContainer').innerHTML = 
                     `<div class="error">Failed to load devices: ${esc(error.message)}</div>`;
@@ -328,12 +399,15 @@
             const platforms = [...new Set(allDevices.map(d => d.platform).filter(Boolean))];
             const select = document.getElementById('platformFilter');
             
+            const chosen = select.value;
+            select.length = 1;  // Filled again at each refresh.
             platforms.forEach(platform => {
                 const option = document.createElement('option');
                 option.value = platform;
                 option.textContent = platform;
                 select.appendChild(option);
             });
+            select.value = platforms.includes(chosen) ? chosen : '';
         }
         
         function filterDevices() {
@@ -365,7 +439,7 @@
             container.innerHTML = `
                 <div class="devices-grid">
                     ${devices.map(device => `
-                        <div class="device-card ${stateClass(device.state)}" onclick="showDeviceDetails(${Number(device.id)})">
+                        <div class="device-card ${stateClass(device.state)}" onclick="if (!event.target.closest('button')) showDeviceDetails(${Number(device.id)})">
                             <div class="device-header">
                                 <div class="device-name">${esc(device.rackName)} - ${esc(device.slotName)}</div>
                                 <div class="device-state ${stateClass(device.state)}">${esc(device.state)}</div>
@@ -375,8 +449,11 @@
                                 ${device.owner_email ? `<div><strong>Owner:</strong> ${esc(device.owner_email)}</div>` : ''}
                                 ${device.allocation_type ? `<div><strong>Type:</strong> ${esc(device.allocation_type)}</div>` : ''}
                                 ${device.allocation_expiry ? `<div><strong>Expires:</strong> ${new Date(device.allocation_expiry).toLocaleString()}</div>` : ''}
-                                ${device.tags ? `<div><strong>Tags:</strong> ${esc(device.tags)}</div>` : ''}
+                                ${device.tags?.length ? `<div><strong>Tags:</strong> ${esc(device.tags.join(', '))}</div>` : ''}
+                                ${device.streamers?.length ? `<div><strong>Streams:</strong> ${esc(device.streamers.join(', '))}</div>` : ''}
                             </div>
+                            ${isAdmin() ? `<button class="plain" data-do="chooseStreams" data-id="${Number(device.id)}"
+                                aria-label="Choose streams of ${esc(device.rackName)} - ${esc(device.slotName)}">Choose streams</button>` : ''}
                         </div>
                     `).join('')}
                 </div>
@@ -387,10 +464,347 @@
             window.open(`/device/${Number(deviceId)}/usage_stats`, '_blank');
         }
         
+        // ── Sign-in ──────────────────────────────────────────────────
+        // The token is kept for this tab only, and is sent only to this server.
+        let account = JSON.parse(sessionStorage.getItem('account') || 'null');
+        const isAdmin = () => account?.role === 'admin';
+
+        async function ask(path, method = 'GET', body) {
+            const response = await fetch(path, {
+                method,
+                headers: {
+                    ...(account ? { Authorization: `Bearer ${account.token}` } : {}),
+                    ...(body ? { 'Content-Type': 'application/json' } : {}),
+                },
+                body: body && JSON.stringify(body),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) return data;
+            if (response.status === 401 && account) {
+                setAccount(null);
+                throw new Error('Your sign-in has ended. Sign in again.');
+            }
+            throw new Error(data.error && data.message ? `${data.error}: ${data.message}`
+                : data.error || data.message || `The server answered ${response.status}`);
+        }
+
+        function setAccount(next) {
+            account = next;
+            if (next) sessionStorage.setItem('account', JSON.stringify(next));
+            else sessionStorage.removeItem('account');
+            servers = [];
+            document.getElementById('account').innerHTML = next
+                ? `<span>${esc(next.email)}</span><button class="plain" data-do="signOut">Sign out</button>`
+                : '<button class="plain" data-do="signIn">Sign in</button>';
+            renderServers();
+            filterDevices();
+            if (next) loadServers();
+        }
+
+        // ── Dialogs ──────────────────────────────────────────────────
+        const dialog = document.getElementById('dialog');
+
+        /** Show a form, and close it once `save` has worked. What goes wrong is said in it. */
+        function open(title, body, button, save, { danger = false, extra = '' } = {}) {
+            dialog.innerHTML = `
+                <form>
+                    <h2 id="dialogTitle">${esc(title)}</h2>
+                    ${body}
+                    <div class="error" role="alert" hidden></div>
+                    <div class="buttons">
+                        ${extra}
+                        <button type="button" class="plain" data-do="close">Cancel</button>
+                        <button type="submit" class="${danger ? 'danger' : ''}">${esc(button)}</button>
+                    </div>
+                </form>`;
+            const form = dialog.querySelector('form');
+            form.onsubmit = async event => {
+                event.preventDefault();
+                const submit = form.querySelector('[type=submit]');
+                submit.disabled = true;
+                say('');
+                try {
+                    await save(form);
+                    dialog.close();
+                } catch (error) {
+                    say(error.message);
+                } finally {
+                    submit.disabled = false;
+                }
+            };
+            if (!dialog.open) dialog.showModal();
+            return form;
+        }
+
+        function say(problem) {
+            const box = dialog.querySelector('[role=alert]');
+            box.textContent = problem;
+            box.hidden = !problem;
+        }
+
+        function signIn() {
+            open('Sign in', `
+                <label>Email <input name="email" type="email" autocomplete="username" required></label>
+                <label style="margin-top: 0.8rem;">Password
+                    <input name="password" type="password" autocomplete="current-password" required></label>`,
+            'Sign in', async form => {
+                const email = form.elements.email.value.trim();
+                const reply = await ask('/login', 'POST', { email, password: form.elements.password.value });
+                setAccount({ email: reply.user?.email || email, role: reply.user?.role || reply.role, token: reply.access_token });
+            });
+        }
+
+        // ── Stream servers ───────────────────────────────────────────
+        let servers = [];
+        const results = new Map();  // server id -> what the last test of each stream found
+
+        async function loadServers() {
+            if (!account) return;
+            try {
+                servers = (await ask('/stream_servers')).stream_servers;
+                renderServers();
+            } catch (error) {
+                if (account) document.getElementById('serversContainer').innerHTML =
+                    `<div class="error">Failed to load the stream servers: ${esc(error.message)}</div>`;
+            }
+        }
+
+        const portOf = address => { const at = new URL(address); return at.port || (at.protocol === 'https:' ? '443' : '80'); };
+        const whereIs = server => server.at_holder
+            ? `Port ${portOf(server.address)} on the computer of whoever has the box` : server.address;
+
+        const MARKS = { ok: '✓', bad: '✗', unsure: '!' };
+        const resultOf = result => result
+            ? `<span class="result ${result.state}">${MARKS[result.state] || '…'} ${esc(result.said)}</span>` : '';
+
+        function renderServers() {
+            document.getElementById('serversSection').hidden = !account;
+            document.getElementById('addServer').hidden = !isAdmin();
+            const container = document.getElementById('serversContainer');
+            if (!servers.length) {
+                container.innerHTML = '<div class="loading">No stream servers yet</div>';
+                return;
+            }
+            container.innerHTML = `
+                <table>
+                    <thead><tr><th>Name</th><th>Where it is</th><th>Streams</th><th>Boxes</th>${
+                        isAdmin() ? '<th><span aria-hidden="true"></span></th>' : ''}</tr></thead>
+                    <tbody>${servers.map(server => `
+                        <tr>
+                            <td><strong>${esc(server.name)}</strong></td>
+                            <td>${esc(whereIs(server))}</td>
+                            <td aria-live="polite">${server.streams.map(stream => `<div>${esc(stream.name)}${
+                                resultOf(results.get(server.id)?.[stream.name])}</div>`).join('')}</td>
+                            <td>${[...server.boxes.map(box => esc(box.name)),
+                                ...server.configs.map(config => `every box on ${esc(config)}`)].join(', ') || 'None'}</td>
+                            ${isAdmin() ? `<td class="actions">
+                                ${[['test', 'Test', 'plain'], ['edit', 'Edit', 'plain'], ['remove', 'Remove', 'danger']]
+                                    .map(([act, label, kind]) => `<button class="${kind}" data-do="${act}" data-id="${server.id}"
+                                        aria-label="${label} ${esc(server.name)}" ${act === 'test' && results.get(server.id)?.busy
+                                            ? 'disabled' : ''}>${label}</button>`).join(' ')}
+                            </td>` : ''}
+                        </tr>`).join('')}
+                    </tbody>
+                </table>`;
+        }
+
+        const serverOf = id => servers.find(server => server.id === Number(id));
+
+        async function test(id) {
+            const server = serverOf(id);
+            const testing = Object.fromEntries(server.streams.map(({ name }) => [name, { state: 'busy', said: 'Testing' }]));
+            Object.defineProperty(testing, 'busy', { value: true });
+            results.set(server.id, testing);
+            renderServers();
+            results.set(server.id, await tested(server.address, server.streams));
+            renderServers();
+            [...document.querySelectorAll('[data-do=test]')].find(button => button.dataset.id === String(id))?.focus();
+        }
+
+        /** What a test of each stream found, by its name. */
+        async function tested(address, streams) {
+            try {
+                const { protocol, hostname } = new URL(address);
+                const here = ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+                const found = here
+                    ? await Promise.all(streams.map(async stream => ({
+                        name: stream.name, ...await lookHere(address, stream.path) })))
+                    : (await ask('/test_stream_server', 'POST', { address, streams })).results
+                        .map(({ ok, ...rest }) => ({ ...rest, state: ok ? 'ok' : 'bad' }));
+                return Object.fromEntries(found.map(result => [result.name, result]));
+            } catch (error) {
+                return Object.fromEntries(streams.map(({ name }) => [name, { state: 'bad', said: error.message }]));
+            }
+        }
+
+        /** A server on the holder's computer can only be reached from there, so this page looks itself. */
+        async function lookHere(address, path) {
+            const port = portOf(address);
+            const url = new URL(path, address).href;
+            const look = mode => fetch(url, { mode, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) });
+            try {
+                const response = await look('cors');
+                if (!response.ok) {
+                    response.body?.cancel();
+                    return { state: 'bad', said: `Port ${port} of this computer answers ${response.status} for it` };
+                }
+                const reader = response.body.getReader();
+                const { value } = await reader.read();
+                reader.cancel();
+                const start = new TextDecoder().decode(value || new Uint8Array());
+                const kind = new URL(url).pathname.toLowerCase().split('.').pop();
+                if (!value?.length || (kind === 'm3u8' && !start.startsWith('#EXTM3U')) || (kind === 'mpd' && !start.includes('<MPD')))
+                    return { state: 'bad', said: `What this computer gives for it is no ${kind === 'mpd' ? 'manifest' : 'playlist or video'}` };
+                return { state: 'ok', said: ['m3u8', 'mpd'].includes(kind)
+                    ? 'This computer gives its playlist. Its parts are not tested.' : 'This computer gives it' };
+            } catch {
+                // The server may be there without letting a web page read from it.
+            }
+            try {
+                await look('no-cors');
+                return { state: 'unsure', said: `Port ${port} of this computer answers. To test the stream too, the server must let other pages read it (CORS).` };
+            } catch {
+                return { state: 'bad', said: `Nothing this page can reach answers on port ${port} of this computer` };
+            }
+        }
+
+        const streamRow = (stream = {}) => `
+            <div class="stream">
+                <input name="streamName" aria-label="Name of the stream" placeholder="Name" value="${esc(stream.name)}" required>
+                <input name="streamPath" aria-label="Path of the stream" placeholder="news/main.m3u8" value="${esc(stream.path)}" required>
+                <button type="button" class="plain" data-do="dropStream" aria-label="Take this stream off">✕</button>
+            </div>`;
+
+        function editServer(id) {
+            const server = id === undefined ? null : serverOf(id);
+            const holder = Boolean(server?.at_holder);
+            const through = device => server?.configs.includes(device.config) ? device.config : null;
+            const form = open(server ? `Edit ${server.name}` : 'Add stream server', `
+                <label>Name <input name="name" maxlength="100" value="${esc(server?.name)}" required></label>
+                <fieldset>
+                    <legend>Where it is</legend>
+                    <label><input type="radio" name="where" value="network" ${holder ? '' : 'checked'}> A server on the network</label>
+                    <div class="inset" data-where="network">
+                        <input name="address" type="url" aria-label="Its address" placeholder="https://streams.example.com/"
+                            value="${esc(server && !holder ? server.address : '')}">
+                    </div>
+                    <label><input type="radio" name="where" value="holder" ${holder ? 'checked' : ''}> The computer of whoever has the box</label>
+                    <div class="hint">For a box on a desk, or streams on the computer you build on.</div>
+                    <label class="inset" data-where="holder">Port
+                        <input name="port" type="number" min="1" max="65535" style="width: 7rem;"
+                            value="${holder ? portOf(server.address) : '8080'}"></label>
+                </fieldset>
+                <fieldset>
+                    <legend>Streams</legend>
+                    <div id="streams">${(server?.streams || [{}]).map(streamRow).join('')}</div>
+                    <button type="button" class="plain" data-do="addStream">Add stream</button>
+                </fieldset>
+                <fieldset>
+                    <legend>Boxes that use it</legend>
+                    ${allDevices.map(device => `<label><input type="checkbox" name="box" value="${Number(device.id)}"
+                        ${server && device.own_streamers.includes(server.name) ? 'checked' : ''}>
+                        ${esc(device.rackName)} - ${esc(device.slotName)}${
+                            through(device) ? ` (also through ${esc(through(device))})` : ''}</label>`).join('') || 'There are no boxes yet.'}
+                </fieldset>`,
+            'Save', async form => {
+                const body = { ...given(form), name: form.elements.name.value,
+                    boxes: [...form.querySelectorAll('[name=box]:checked')].map(box => Number(box.value)) };
+                const saved = server
+                    ? await ask(`/stream_servers/${server.id}`, 'PUT', body) : await ask('/stream_servers', 'POST', body);
+                results.delete(saved.id);
+                await loadDevices();
+            }, { extra: '<button type="button" class="plain left" data-do="testForm">Test</button>' });
+            const show = () => form.querySelectorAll('[data-where]').forEach(part => {
+                part.hidden = part.dataset.where !== form.elements.where.value;
+                part.querySelector('input').required = !part.hidden;
+            });
+            form.querySelectorAll('[name=where]').forEach(choice => { choice.onchange = show; });
+            show();
+        }
+
+        /** The address and streams as they stand in the form. */
+        function given(form) {
+            return {
+                address: form.elements.where.value === 'holder'
+                    ? `http://localhost:${Number(form.elements.port.value)}/` : form.elements.address.value.trim(),
+                streams: [...form.querySelectorAll('.stream')].map(row => ({
+                    name: row.querySelector('[name=streamName]').value.trim(),
+                    path: row.querySelector('[name=streamPath]').value.trim(),
+                })),
+            };
+        }
+
+        async function testForm(button) {
+            const form = dialog.querySelector('form');
+            if (![...form.querySelectorAll('.stream input, [data-where]:not([hidden]) input')].every(input => input.reportValidity()))
+                return;
+            const { address, streams } = given(form);
+            const rows = [...form.querySelectorAll('.stream')];
+            const show = result => rows.forEach((row, at) => {
+                row.querySelector('.result')?.remove();
+                row.insertAdjacentHTML('beforeend', resultOf(result(streams[at])));
+            });
+            button.disabled = true;
+            show(() => ({ state: 'busy', said: 'Testing' }));
+            const found = await tested(address.endsWith('/') ? address : `${address}/`, streams);
+            show(({ name }) => found[name]);
+            button.disabled = false;
+        }
+
+        function removeServer(id) {
+            const server = serverOf(id);
+            const users = [...server.boxes.map(box => box.name), ...server.configs.map(config => `every box on ${config}`)];
+            open(`Remove ${server.name}?`, users.length
+                ? `<p>These lose its streams:</p><ul style="margin: 0.5rem 0 0 1.5rem;">${
+                    users.map(user => `<li>${esc(user)}</li>`).join('')}</ul>`
+                : '<p>No box uses it.</p>',
+            'Remove', async () => {
+                await ask(`/stream_servers/${server.id}`, 'DELETE');
+                await loadDevices();
+            }, { danger: true });
+        }
+
+        async function chooseStreams(id) {
+            await loadServers();
+            const device = allDevices.find(found => found.id === Number(id));
+            open(`Streams of ${device.rackName} - ${device.slotName}`, servers.length ? `
+                <fieldset>
+                    <legend>Stream servers it uses</legend>
+                    ${servers.map(server => `<label><input type="checkbox" name="server" value="${esc(server.name)}"
+                        ${device.own_streamers.includes(server.name) ? 'checked' : ''}> ${esc(server.name)}${
+                            server.configs.includes(device.config) ? ` (also through ${esc(device.config)})` : ''}
+                        <div class="hint">${server.streams.map(stream => esc(stream.name)).join(', ')}</div></label>`).join('')}
+                </fieldset>` : '<p>There are no stream servers yet. Add one first.</p>',
+            'Save', async form => {
+                const streamers = [...form.querySelectorAll('[name=server]:checked')].map(server => server.value);
+                await ask('/set_streamers', 'POST', { slot_id: device.id, streamers });
+                await loadDevices();
+            });
+        }
+
+        const ACTIONS = {
+            signIn, signOut: () => setAccount(null), close: () => dialog.close(),
+            test, edit: editServer, remove: removeServer, chooseStreams,
+            addStream: () => {
+                document.getElementById('streams').insertAdjacentHTML('beforeend', streamRow());
+                document.querySelector('#streams .stream:last-child input').focus();
+            },
+            dropStream: (_, button) => {
+                if (document.querySelectorAll('#streams .stream').length > 1) button.closest('.stream').remove();
+            },
+            testForm: (_, button) => testForm(button),
+        };
+        document.addEventListener('click', event => {
+            const button = event.target.closest('[data-do]');
+            if (button) ACTIONS[button.dataset.do](button.dataset.id, button);
+        });
+        document.getElementById('addServer').onclick = () => editServer();
+
         // Auto-refresh every 30 seconds
         setInterval(loadDevices, 30000);
         
         // Initial load
+        setAccount(account);
         loadDevices();
     </script>
 </body>

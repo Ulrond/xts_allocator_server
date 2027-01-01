@@ -11,3 +11,4 @@ pytest-asyncio==0.23.5
 sanic-testing==24.6.0
 PyJWT==2.8.0
 psycopg2-binary==2.9.9
+tracerite<1.1.2; python_version < "3.9"

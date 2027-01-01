@@ -157,6 +157,7 @@ Server runs on `http://0.0.0.0:5000`
 ├── state_machine.py    # Device state transition logic
 ├── box_setup.py        # What a box is given: configuration and streams
 ├── setup_file.py       # Loads and shows the setup file
+├── stream_check.py     # Tests whether streams can be fetched
 ├── auth.py             # JWT authentication & RBAC
 ├── rate_limiter.py     # API rate limiting
 ├── audit_log.py        # Security event logging
@@ -165,7 +166,7 @@ Server runs on `http://0.0.0.0:5000`
 │   ├── db-status.sh       # Show database configuration
 │   ├── db-switch.sh       # Switch between test/production
 │   └── db-clean.sh        # Clean/reset test database
-├── routes/             # API route blueprints (11 blueprints)
+├── routes/             # API route blueprints (12 blueprints)
 │   ├── allocation_routes.py    # Allocate/deallocate
 │   ├── device_routes.py        # Device CRUD
 │   ├── test_routes.py          # Test execution tracking

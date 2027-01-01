@@ -308,6 +308,18 @@ boxes:
 | Start the server on one | `./run.sh start <file>`, or `XTS_SETUP_FILE=<file>` |
 | Allocate with a configuration | `xts allocator alloc <box> 2h soak`, or `config` in the allocation |
 
+The dashboard, at `/dashboard`, sets up the same stream servers once an admin signs in. These are its routes:
+
+| Route | For | Does |
+| --- | --- | --- |
+| `GET /stream_servers` | Any login | Lists them, with the boxes and configurations that use each |
+| `POST /stream_servers` | Admin | Adds one: `name`, `address`, `streams`, and `boxes` as slot ids |
+| `PUT /stream_servers/<id>`, `DELETE /stream_servers/<id>` | Admin | Changes or removes one, for every box that uses it |
+| `POST /set_streamers` | Admin | Chooses a box's own: `slot_id`, `streamers` |
+| `POST /test_stream_server` | Admin | Tests an `address` and its `streams`, saved or not |
+
+A test fetches each playlist or manifest from the allocator, then a part of the stream. It shows that the allocator reaches them, not that the box does. A server on the computer of whoever has the box is tested by the page, from the computer it is open on.
+
 `/setup` needs an admin. A server started on a file loads it at every start, over what was changed since, and does not start if it has a fault.
 
 ---

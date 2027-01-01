@@ -228,6 +228,32 @@ def generate_openapi_spec() -> Dict[str, Any]:
         }
     }
 
+    login_only = {"401": {"description": "No login"}}
+    server = {"type": "object", "properties": {
+        "name": {"type": "string", "maxLength": 100}, "address": {"type": "string", "format": "uri"},
+        "streams": {"type": "array", "items": {"type": "object", "required": ["name", "path"], "properties": {
+            "name": {"type": "string"}, "path": {"type": "string"}}}},
+        "boxes": {"type": "array", "items": {"type": "integer"}, "description": "Slot ids"}}}
+    choice = {"type": "object", "properties": {
+        "slot_id": {"type": "integer"}, "streamers": {"type": "array", "items": {"type": "string"}}}}
+
+    def setup_route(summary, schema=None, by_id=False, replies=admin_only):
+        route = {"tags": ["Setup"], "summary": summary, "security": [{"bearerAuth": []}],
+                 "responses": {"200": {"description": "Done"}, **replies}}
+        if schema:
+            route["requestBody"] = {"required": True, "content": {"application/json": {"schema": schema}}}
+        if by_id:
+            route["parameters"] = [{"name": "server_id", "in": "path", "required": True, "schema": {"type": "integer"}}]
+        return route
+
+    spec["paths"]["/stream_servers"] = {
+        "get": setup_route("List the stream servers", replies=login_only), "post": setup_route("Add a stream server", server)}
+    spec["paths"]["/stream_servers/{server_id}"] = {
+        "put": setup_route("Change a stream server", server, by_id=True),
+        "delete": setup_route("Remove a stream server", by_id=True)}
+    spec["paths"]["/set_streamers"] = {"post": setup_route("Choose the stream servers of a box", choice)}
+    spec["paths"]["/test_stream_server"] = {"post": setup_route("Test the streams of a server", server)}
+
     spec["paths"]["/start_test"] = {
         "post": {
             "tags": ["Tests"],

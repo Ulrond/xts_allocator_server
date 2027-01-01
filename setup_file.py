@@ -235,7 +235,7 @@ def current_setup(session) -> str:
         entry = {field: getattr(device, field) for field in BOX_FIELDS if getattr(device, field)}
         if "tags" in entry:
             entry["tags"] = entry["tags"].split(",")
-        entry |= {key: getattr(device, key) for key in ("streamers", "configs") if getattr(device, key)}
+        entry.update({key: getattr(device, key) for key in ("streamers", "configs") if getattr(device, key)})
         if device.default_config in (device.configs or []):
             entry["default"] = device.default_config
         boxes[f"{device.rack.name}/{device.slot_name}"] = entry

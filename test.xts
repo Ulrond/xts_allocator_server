@@ -16,13 +16,13 @@ test:
   core:
     description: "L1-L3: state machine, validation, auth, rate limits, migrations and every route"
     level: L1-L3
-    covers: state_machine.py lifecycle.py box_setup.py setup_file.py run.sh input_validation.py auth.py migrate.sh rate_limiter.py audit_log.py config.py models.py app.py routes/*.py migrations/**/*.py templates/*.html
+    covers: state_machine.py lifecycle.py box_setup.py setup_file.py stream_check.py run.sh input_validation.py auth.py migrate.sh rate_limiter.py audit_log.py config.py models.py app.py routes/*.py migrations/**/*.py templates/*.html
     command: |
       run_dir="${XTS_RUN_DIR:-$(mktemp -d)}"; py=python3; [ -x venv/bin/python ] && py=venv/bin/python
       TEST_DB_PATH="$run_dir/test.db" SQL_ECHO=false $py -m pytest -q -p no:cacheprovider --basetemp="$run_dir/tmp" --log-file="$run_dir/log" \
         tests/test_state_machine.py tests/test_state_machine_unit.py tests/test_input_validation.py \
         tests/test_route_input_validation.py tests/test_auth.py tests/test_rate_limiting.py \
-        tests/test_migrations.py tests/test_devices.py tests/test_device_config.py tests/test_setup.py tests/test_racks.py tests/test_allocation.py \
+        tests/test_migrations.py tests/test_devices.py tests/test_device_config.py tests/test_setup.py tests/test_stream_servers.py tests/test_racks.py tests/test_allocation.py \
         tests/test_phase2_allocations.py tests/test_history.py tests/test_export.py tests/test_health.py \
         tests/test_usage_stats.py tests/test_audit_log.py tests/test_security_review.py \
         tests/test_review_followups.py tests/test_review_round3.py tests/test_review_round4.py tests/test_review_round5.py tests/test_review_round6.py tests/test_review_round7.py tests/test_review_round8.py tests/test_state_transitions_api.py \
