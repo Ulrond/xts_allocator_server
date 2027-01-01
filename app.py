@@ -9,6 +9,7 @@ from routes.federation_routes import federation_routes
 from routes.test_routes import test_routes
 from routes.auth_routes import auth_routes
 from routes.audit_log_routes import audit_log_bp
+from routes.setup_routes import setup_routes
 from models import SessionLocal, Device, TestExecution
 from state_machine import DeviceState, transition_device
 from lifecycle import active_borrow, restore_borrowed
@@ -36,6 +37,7 @@ app.blueprint(federation_routes)
 app.blueprint(test_routes)
 app.blueprint(auth_routes)
 app.blueprint(audit_log_bp)
+app.blueprint(setup_routes)
 app.static('/logo.png', './logo.png', name='logo')
 app.static('/allocator.xts', './allocator.xts', name='xts_config')
 
@@ -166,6 +168,34 @@ async def refuse_insecure_production(app, loop):
         for problem in problems:
             logger.error(f"Refusing to start: {problem}")
         raise RuntimeError("Insecure production configuration: " + "; ".join(problems))
+
+
+def load_setup_file(path):
+    """Load the setup file the server was started with. Raises with every fault in it."""
+    from setup_file import SetupError, load_setup, told
+    try:
+        with open(path, encoding="utf-8") as fh:
+            given = fh.read()
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"Cannot read the setup file {path}: {e}") from e
+    session = SessionLocal()
+    try:
+        changes = load_setup(session, given)
+        session.commit()
+    except SetupError as e:
+        raise RuntimeError(f"The setup file {path} was not loaded:\n  " + "\n  ".join(e.problems)) from e
+    finally:
+        session.close()
+    for change in changes:
+        logger.info(f"Setup: {told(change)}")
+    logger.info(f"Loaded the setup file {path}: {len(changes)} changes")
+
+
+@app.before_server_start
+async def load_chosen_setup(app, loop):
+    """Start on the setup named by XTS_SETUP_FILE, if one is."""
+    if active_config.SETUP_FILE:
+        load_setup_file(active_config.SETUP_FILE)
 
 
 @app.before_server_start

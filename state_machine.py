@@ -158,6 +158,7 @@ def transition_device(device, new_state: str, session, ended_as: str = None) -> 
         end_allocation(session, device, ended_as or new_state, device.state_changed_at)
         device.owner_email = None
         device.allocation_expiry = None
+        device.config_in_use = None
     elif old_state == DeviceState.TESTING.value:
         # Leaving testing any other way (an admin move to allocated or
         # offline) ends the test too, or a new test could start beside it.

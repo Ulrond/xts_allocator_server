@@ -315,7 +315,7 @@ def validate_device_config(value: Any) -> Union[Dict[str, Any], str, None]:
             raise ValidationError(f"device_config is longer than {MAX_DEVICE_CONFIG} characters")
         if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://\S*$", value):
             return _config_address(value)
-        value = _config_yaml(value)
+        value = parse_yaml(value, "device_config")
     if not isinstance(value, dict):
         raise ValidationError("device_config must be a mapping, YAML text of one, or its http(s) address")
     try:
@@ -340,15 +340,16 @@ def _config_address(value: str) -> str:
     return value
 
 
-def _config_yaml(value: str) -> Any:
+def parse_yaml(value: str, field_name: str) -> Any:
+    """What a YAML text holds, without aliases."""
     try:
         # A few aliases can stand for gigabytes of text.
         if any(isinstance(token, yaml.AliasToken) for token in yaml.scan(value, Loader=yaml.SafeLoader)):
-            raise ValidationError("device_config may not use YAML aliases (*name)")
+            raise ValidationError(f"{field_name} may not use YAML aliases (*name)")
         return yaml.safe_load(value)
     except yaml.YAMLError as e:
         mark = getattr(e, "problem_mark", None)
         where = f" at line {mark.line + 1}" if mark else ""
-        raise ValidationError(f"device_config is not valid YAML{where}") from e
+        raise ValidationError(f"{field_name} is not valid YAML{where}") from e
     except (RecursionError, ValueError) as e:
-        raise ValidationError("device_config is not valid YAML") from e
+        raise ValidationError(f"{field_name} is not valid YAML") from e

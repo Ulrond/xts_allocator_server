@@ -82,6 +82,13 @@ class Device(Base):
     # Device configuration: a mapping, or the web address of one as a string.
     # Example: {"soc_vendor": "...", "test": {"streams": [{"name": "...", "address": "https://..."}]}}
     device_config = Column(JSON(none_as_null=True), nullable=True)
+
+    # Named configurations and stream servers it may use, as lists of names,
+    # and which configuration whoever holds it chose (see box_setup.py).
+    streamers = Column(JSON(none_as_null=True), nullable=True)
+    configs = Column(JSON(none_as_null=True), nullable=True)
+    default_config = Column(String, nullable=True)
+    config_in_use = Column(String, nullable=True)
     
     # Allocation and state management
     platform = Column(String, nullable=True, index=True)  # e.g., "Cisco", "Dell"
@@ -114,6 +121,26 @@ class Device(Base):
     
     # Relationships
     allocations = relationship("AllocationHistory", back_populates="device")
+
+class StreamServer(Base):
+    """A server of streams, which boxes and named configurations refer to by name."""
+    __tablename__ = "stream_servers"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, nullable=False, unique=True, index=True)
+    address = Column(String, nullable=False)  # Ends in a slash; localhost is the computer of whoever has the box
+    streams = Column(JSON, nullable=False)  # [{"name": "News in HLS", "path": "news/main.m3u8"}]
+
+
+class BoxConfig(Base):
+    """A named configuration that several boxes may share."""
+    __tablename__ = "box_configs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, nullable=False, unique=True, index=True)
+    streamers = Column(JSON(none_as_null=True), nullable=True)  # Names of stream servers
+    device_config = Column(JSON(none_as_null=True), nullable=True)  # A mapping
+
 
 class AllocationHistory(Base):
     """Allocation history for audit trail.

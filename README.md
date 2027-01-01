@@ -36,6 +36,7 @@ That's it! The script automatically:
 
 ```bash
 ./run.sh          # Full setup and start server (default)
+./run.sh start lab.yml   # Start on a setup file: its stream servers, configurations and boxes
 ./run.sh setup    # Just setup, don't start
 ./run.sh test     # Run test suite
 ./run.sh clean    # Remove venv and database
@@ -150,10 +151,12 @@ Server runs on `http://0.0.0.0:5000`
 ├── test-safe.sh        # Run tests with test database
 ├── env.sh              # Manual venv activation
 ├── app.py              # Sanic server entry point
-├── models.py           # Database models (6 tables)
+├── models.py           # Database models (8 tables)
 ├── config.py           # Multi-environment configuration
 ├── database_setup.py   # Database initialization
 ├── state_machine.py    # Device state transition logic
+├── box_setup.py        # What a box is given: configuration and streams
+├── setup_file.py       # Loads and shows the setup file
 ├── auth.py             # JWT authentication & RBAC
 ├── rate_limiter.py     # API rate limiting
 ├── audit_log.py        # Security event logging
@@ -162,7 +165,7 @@ Server runs on `http://0.0.0.0:5000`
 │   ├── db-status.sh       # Show database configuration
 │   ├── db-switch.sh       # Switch between test/production
 │   └── db-clean.sh        # Clean/reset test database
-├── routes/             # API route blueprints (10 blueprints)
+├── routes/             # API route blueprints (11 blueprints)
 │   ├── allocation_routes.py    # Allocate/deallocate
 │   ├── device_routes.py        # Device CRUD
 │   ├── test_routes.py          # Test execution tracking
