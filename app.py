@@ -10,6 +10,7 @@ from routes.test_routes import test_routes
 from routes.auth_routes import auth_routes
 from routes.audit_log_routes import audit_log_bp
 from routes.setup_routes import setup_routes
+from routes.stream_routes import stream_routes
 from models import SessionLocal, Device, TestExecution
 from state_machine import DeviceState, transition_device
 from lifecycle import active_borrow, restore_borrowed
@@ -38,6 +39,7 @@ app.blueprint(test_routes)
 app.blueprint(auth_routes)
 app.blueprint(audit_log_bp)
 app.blueprint(setup_routes)
+app.blueprint(stream_routes)
 app.static('/logo.png', './logo.png', name='logo')
 app.static('/allocator.xts', './allocator.xts', name='xts_config')
 
