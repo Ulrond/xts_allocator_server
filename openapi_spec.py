@@ -60,6 +60,7 @@ def generate_openapi_spec() -> Dict[str, Any]:
             {"name": "Allocations", "description": "Device allocation and deallocation"},
             {"name": "Devices", "description": "Device management"},
             {"name": "Racks", "description": "Rack management"},
+            {"name": "Setup", "description": "Stream servers, configurations and the boxes that use them"},
             {"name": "Tests", "description": "Test execution tracking"},
             {"name": "Export", "description": "Configuration export for XTS"},
             {"name": "Federation", "description": "Multi-server federation"},
@@ -208,6 +209,25 @@ def generate_openapi_spec() -> Dict[str, Any]:
     }
     
     # Test endpoints
+    admin_only = {"401": {"description": "No login"}, "403": {"description": "Not an admin"}}
+    spec["paths"]["/setup"] = {
+        "get": {
+            "tags": ["Setup"], "summary": "The setup the server has, as a YAML file",
+            "security": [{"bearerAuth": []}],
+            "responses": {"200": {"description": "The file", "content": {"application/yaml": {}}}, **admin_only}
+        },
+        "post": {
+            "tags": ["Setup"], "summary": "Load a setup file, or say what it would change",
+            "security": [{"bearerAuth": []}],
+            "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                "type": "object", "required": ["setup"],
+                "properties": {"setup": {"oneOf": [{"type": "string"}, {"type": "object"}]},
+                               "apply": {"type": "boolean", "default": False}}}}}},
+            "responses": {"200": {"description": "What it changed, or would change"},
+                          "400": {"description": "Every fault in the file; nothing was changed"}, **admin_only}
+        }
+    }
+
     spec["paths"]["/start_test"] = {
         "post": {
             "tags": ["Tests"],

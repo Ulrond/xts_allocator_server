@@ -22,7 +22,7 @@
 #****************************************************************************
 
 # XTS Allocator Server - Universal Run Script
-# Usage: ./run.sh [command]
+# Usage: ./run.sh [command], or ./run.sh start <setup file>
 # Commands: start (default), setup, clean, test
 
 set -e  # Exit on error
@@ -209,6 +209,11 @@ clean_all() {
 
 # Main execution
 main() {
+    # The setup file is named from where the caller stands.
+    if [ "${1:-}" = "start" ] && [ -n "${2:-}" ]; then
+        [ -f "$2" ] || { log_error "There is no setup file $2"; exit 1; }
+        export XTS_SETUP_FILE="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+    fi
     cd "${SCRIPT_DIR}"
     
     COMMAND="${1:-start}"
@@ -244,7 +249,7 @@ main() {
             log_error "Unknown command: $COMMAND"
             echo "Usage: ./run.sh [command]"
             echo "Commands:"
-            echo "  start  - Setup and start the server (default)"
+            echo "  start [setup file]  - Setup and start the server (default), on the boxes and streams in the file"
             echo "  setup  - Just setup venv and database"
             echo "  test   - Run tests"
             echo "  clean  - Remove venv and database"

@@ -118,6 +118,8 @@ command_groups:
       - label_box
       - set_slot_contents
       - set_device_config
+      - setup_load
+      - setup_show
 
 # Shared formatter functions (reusable via {{function_name}} syntax)
 functions:
@@ -1564,12 +1566,13 @@ alloc:
     Allocate using registered profile identity (email/name/office/team).
     Target can be numeric device id, target_id (platform@rack/slot), or platform.
 
-    Usage: xts allocator alloc <target> <duration>
+    Usage: xts allocator alloc <target> <duration> [configuration]
 
     Examples:
       xts allocator alloc 5 2h
       xts allocator alloc Cisco@TestRack1/Slot1 2h
       xts allocator alloc llama 90m
+      xts allocator alloc rack-1/slot-1 2h soak
   command: |
     ALLOCATOR_INSTANCE="${XTS_ALLOCATOR_INSTANCE:-${XTS_ALIAS_NAME:-allocator}}"
     PROFILE_DIR="${XTS_ALLOCATOR_PROFILE_DIR:-$HOME/.xts/config/allocators}"
@@ -1590,7 +1593,7 @@ alloc:
     fi
     TARGET="$1"
     DURATION="$2"
-    PAYLOAD=$(TARGET="$TARGET" DURATION="$DURATION" python3 -c "import json, os; target=os.environ['TARGET']; duration=os.environ['DURATION']; slot={}; user={'email': os.environ.get('XTS_ALLOCATOR_USER_EMAIL','')}; name=os.environ.get('XTS_ALLOCATOR_USER_NAME','').strip(); office=os.environ.get('XTS_ALLOCATOR_USER_OFFICE','').strip(); team=os.environ.get('XTS_ALLOCATOR_USER_TEAM','').strip(); user.update({'name': name} if name else {}); user.update({'office': office} if office else {}); user.update({'team': team} if team else {}); slot.update({'id': int(target)} if target.isdigit() else ({'target_id': target} if ('@' in target or '/' in target) else {'platform': target})); print(json.dumps({'user': user, 'slot': slot, 'duration': duration}))")
+    PAYLOAD=$(TARGET="$TARGET" DURATION="$DURATION" CONFIG="${3:-}" python3 -c "import json, os; target=os.environ['TARGET']; duration=os.environ['DURATION']; slot={}; user={'email': os.environ.get('XTS_ALLOCATOR_USER_EMAIL','')}; name=os.environ.get('XTS_ALLOCATOR_USER_NAME','').strip(); office=os.environ.get('XTS_ALLOCATOR_USER_OFFICE','').strip(); team=os.environ.get('XTS_ALLOCATOR_USER_TEAM','').strip(); user.update({'name': name} if name else {}); user.update({'office': office} if office else {}); user.update({'team': team} if team else {}); slot.update({'id': int(target)} if target.isdigit() else ({'target_id': target} if ('@' in target or '/' in target) else {'platform': target})); config=os.environ['CONFIG']; print(json.dumps({'user': user, 'slot': slot, 'duration': duration, **({'config': config} if config else {})}))")
     curl -s -X POST ${XTS_ALLOCATOR_SERVER:-http://localhost:5000}/allocate_slot \
       -H "Authorization: Bearer ${XTS_ALLOCATOR_TOKEN}" \
       -H "Content-Type: application/json" \
@@ -1913,6 +1916,72 @@ set_device_config:
       -d @-
   params:
     passthrough: true
+
+setup_load:
+  description: |
+    Load a setup file: stream servers, named configurations, and the boxes that use them
+
+    Usage: xts allocator setup_load <YAML file> [--yes]
+
+    Without --yes it only says what it would add, change and remove. The file is the
+    whole setup, so what it leaves out is removed; a box is never deleted. Needs an admin.
+
+    Examples:
+      xts allocator setup_load ./lab.yml
+      xts allocator setup_load ./lab.yml --yes
+  command: |
+    if [ -z "${XTS_ALLOCATOR_TOKEN:-}" ]; then
+      echo "Error: setup_load requires XTS_ALLOCATOR_TOKEN (admin JWT)."
+      exit 1
+    fi
+    PAYLOAD=$(python3 -c "
+    import json, sys
+    words = sys.argv[1:]
+    files = [word for word in words if word != '--yes']
+    if len(files) != 1:
+        sys.exit('Usage: xts allocator setup_load <YAML file> [--yes]')
+    try:
+        setup = open(files[0], encoding='utf-8').read()
+    except (OSError, ValueError) as error:
+        sys.exit('Error: cannot read ' + files[0] + ': ' + str(error))
+    print(json.dumps({'setup': setup, 'apply': '--yes' in words}))
+    " "$@") || exit 1
+    printf '%s' "$PAYLOAD" | curl -s -X POST ${XTS_ALLOCATOR_SERVER:-http://localhost:5000}/setup \
+      -H "Authorization: Bearer ${XTS_ALLOCATOR_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d @- | python3 -c "
+    import json, sys
+    try:
+        reply = json.load(sys.stdin)
+    except ValueError:
+        sys.exit('Error: the server gave no answer')
+    if 'changes' not in reply:
+        sys.exit('\n'.join(['Error: ' + str(reply.get('message') or reply.get('error'))] + ['  ' + p for p in reply.get('problems', [])]))
+    for change in reply['changes']:
+        fields = ' (' + ', '.join(change['fields']) + ')' if change.get('fields') else ''
+        print(change['do'], change['what'], change['name'] + fields)
+    if not reply['changes']:
+        print('The server already has this setup.')
+    elif reply['applied']:
+        print('Loaded.')
+    else:
+        print('Nothing is changed yet. Add --yes to load it.')
+    "
+  params:
+    passthrough: true
+
+setup_show:
+  description: |
+    Print the setup the server has, as a file setup_load takes. Needs an admin.
+
+    Usage: xts allocator setup_show > lab.yml
+  command: |
+    if [ -z "${XTS_ALLOCATOR_TOKEN:-}" ]; then
+      echo "Error: setup_show requires XTS_ALLOCATOR_TOKEN (admin JWT)." >&2
+      exit 1
+    fi
+    curl -sS --fail-with-body ${XTS_ALLOCATOR_SERVER:-http://localhost:5000}/setup \
+      -H "Authorization: Bearer ${XTS_ALLOCATOR_TOKEN}"
 
 annotate_box:
   description: |

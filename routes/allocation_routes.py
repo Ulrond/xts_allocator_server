@@ -11,6 +11,7 @@ from input_validation import validate_user_data, validate_integer, validate_stri
 from audit_log import audited
 from auth import require_auth, ROLE_ENGINEER, ROLE_ADMIN, get_user_from_request
 from sqlalchemy import func
+from box_setup import check_name, config_in_use, given_config
 
 allocation_routes = Blueprint("allocation_routes")
 logger = get_logger()
@@ -79,8 +80,27 @@ def parse_target_id(target_id):
     }
 
 
-def allocate_device(session, slot, user, duration_minutes, allocation_expiry):
+def no_such_config(slot, chosen):
+    """The refusal of a configuration the slot does not have, or None."""
+    if chosen is None or chosen in (slot.configs or []):
+        return None
+    return json({"error": f"{build_target_id(slot)} has no configuration called {chosen}",
+                 "configs": slot.configs or []}, status=400)
+
+
+def first_with(query, chosen):
+    """The first slot of a query, or the first that has the chosen configuration."""
+    if chosen is None:
+        return query.first()
+    return next((slot for slot in query if chosen in (slot.configs or [])), None)
+
+
+def allocate_device(session, slot, user, duration_minutes, allocation_expiry, chosen=None):
     """Apply allocation state transition, create history, and return response payload."""
+    refusal = no_such_config(slot, chosen)
+    if refusal:
+        return None, refusal
+    slot.config_in_use = chosen
     # Set owner and expiry before allocation
     slot.owner_email = user.get("email")
     slot.allocation_type = "temporary"
@@ -121,7 +141,8 @@ def allocate_device(session, slot, user, duration_minutes, allocation_expiry):
         "state": slot.state,
         "owner_email": slot.owner_email,
         "allocation_history_id": history.id,
-        "device_config": slot.device_config
+        "config": config_in_use(slot),
+        "device_config": given_config(session, slot)
     }
     if allocation_expiry:
         response["allocation_expiry"] = allocation_expiry.isoformat()
@@ -156,6 +177,10 @@ async def allocate_slot(request):
         user = data["user"]
         slot_params = data["slot"]
         duration_str = data.get("duration")  # e.g., "2h", "30m", "90m"
+        try:
+            chosen = None if data.get("config") is None else check_name(data["config"], "config")
+        except ValidationError as e:
+            return json({"error": str(e)}, status=400)
 
         if not slot_params.get("id") and not slot_params.get("platform") and not slot_params.get("target_id"):
             return json({"message": "Either 'id', 'platform', or 'target_id' must be provided"}, status=400)
@@ -197,7 +222,8 @@ async def allocate_slot(request):
                 slot=slot,
                 user=user,
                 duration_minutes=duration_minutes,
-                allocation_expiry=allocation_expiry
+                allocation_expiry=allocation_expiry,
+                chosen=chosen
             )
             if error_response:
                 return error_response
@@ -232,14 +258,14 @@ async def allocate_slot(request):
                 )
                 if platform:
                     query = query.filter(func.lower(Device.platform) == platform.lower())
-                slot = query.first()
+                slot = first_with(query, chosen)
 
             # 2) Fallback to platform allocation if slot lookup misses or target only encodes platform.
             if not slot and platform:
-                slot = session.query(Device).filter(
+                slot = first_with(session.query(Device).filter(
                     Device.state == DeviceState.FREE.value,
                     func.lower(Device.platform) == platform.lower()
-                ).first()
+                ), chosen)
 
             if not slot:
                 return json({
@@ -253,7 +279,8 @@ async def allocate_slot(request):
                 slot=slot,
                 user=user,
                 duration_minutes=duration_minutes,
-                allocation_expiry=allocation_expiry
+                allocation_expiry=allocation_expiry,
+                chosen=chosen
             )
             if error_response:
                 return error_response
@@ -272,7 +299,7 @@ async def allocate_slot(request):
             if "tags" in slot_params:
                 tags = ",".join(slot_params["tags"])
                 query = query.filter(Device.tags.contains(tags))
-            slot = query.first()
+            slot = first_with(query, chosen)
             if not slot:
                 return json({"message": "No free slot matches the criteria", "slots":[]}, status=200)
             
@@ -281,7 +308,8 @@ async def allocate_slot(request):
                 slot=slot,
                 user=user,
                 duration_minutes=duration_minutes,
-                allocation_expiry=allocation_expiry
+                allocation_expiry=allocation_expiry,
+                chosen=chosen
             )
             if error_response:
                 return error_response
@@ -506,7 +534,8 @@ async def borrow_slot(request):
             "borrow_expires": borrow_expiry.isoformat(),
             "duration_minutes": duration_minutes,
             "allocation_history_id": borrow_history.id,
-            "device_config": slot.device_config
+            "config": config_in_use(slot),
+            "device_config": given_config(session, slot)
         }, status=200)
 
     except Exception as e:
@@ -763,6 +792,15 @@ async def allocate_permanent(request):
         if slot.state != DeviceState.FREE.value:
             return json({"message": f"Slot {slot_id} is not free (current state: {slot.state})"}, status=409)
         
+        try:
+            chosen = None if data.get("config") is None else check_name(data["config"], "config")
+        except ValidationError as e:
+            return json({"error": str(e)}, status=400)
+        refusal = no_such_config(slot, chosen)
+        if refusal:
+            return refusal
+        slot.config_in_use = chosen
+
         # Set owner for permanent allocation (no expiry)
         slot.owner_email = user.get("email")
         slot.allocation_type = "permanent"
@@ -805,7 +843,8 @@ async def allocate_permanent(request):
             "owner_email": slot.owner_email,
             "allocation_type": "permanent",
             "allocation_history_id": history.id,
-            "device_config": slot.device_config
+            "config": config_in_use(slot),
+            "device_config": given_config(session, slot)
         }
         return json(response, status=200)
 

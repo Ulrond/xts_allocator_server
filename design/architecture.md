@@ -140,6 +140,8 @@ no concept of a shared "device template" today (see
 | **config** | `control_uris` | **JSON** | per-device control endpoints (e.g. serial console URL, IPMI, PDU port) |
 | | `external_equipment` | **JSON** | array describing attached test gear — see [5-what-you-can-store](#5-what-you-can-store) |
 | | `device_config` | **JSON** | the device configuration given to whoever allocates the slot, or its web address |
+| | `streamers`, `configs` | **JSON** | names of the stream servers and configurations it may use |
+| | `default_config`, `config_in_use` | string? | the configuration given when none is asked for, and the one its holder chose |
 | **lifecycle** | `state` | enum string, indexed | `free` / `allocated` / `busy` / `resetting` / `maintenance` / `offline` (see [4-allocation-lifecycle](#4-allocation-lifecycle)) |
 | | `state_changed_at` | datetime | UTC |
 | | `owner_email` | string?, indexed | who currently holds it; cleared on dealloc |
@@ -315,25 +317,15 @@ field list. Per-device config lives in four JSON fields:
 
 ### 5.3 "Common device configs"
 
-**Important caveat — there is no shared device-config template entity
-today.** Each device row carries its own copy of `control_uris` /
-`external_equipment` / `device_config`. If you have 50 identical boxes, you store the
-same JSON 50 times.
+Boxes share configurations and stream servers by name. `BoxConfig` holds a
+name, a mapping and the names of its stream servers; `StreamServer` a name, an
+address and its streams. A device lists the names it may use in `configs` and
+`streamers`, and `config_in_use` keeps the one its holder chose.
+`box_setup.given_config` puts them together when a box is allocated or
+exported, so a change reaches every box that uses it. See the
+[setup file](./endpoints.md#setup-file).
 
-Two ways forward, neither implemented yet:
-
-1. **Add a `DeviceConfigTemplate` entity** with name + JSON payload,
-   plus a nullable `device.config_template_id` FK. Devices either
-   point at a template OR carry an override JSON. Most natural for
-   "rack of identical boxes" use cases.
-2. **Add server-side `includes:` resolution** so the `.xts` command
-   surface (already served at `/allocator.xts`) can reference shared
-   config blobs — but this is more about command UX than device state.
-
-The user-facing decision is whether configs are "device attributes
-that happen to be JSON" (today's model) or "first-class shared assets
-that devices reference" (the template model). Tracked-able as a new
-issue if you want this — neither approach exists yet.
+`control_uris` and `external_equipment` are still kept with each device.
 
 ### 5.4 Allocations and their history
 

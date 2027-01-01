@@ -40,7 +40,7 @@ os.environ['SQLITE_DB_PATH'] = TEST_DB
 os.environ['XTS_DEMO_PASSWORD'] = __import__('secrets').token_urlsafe(16)
 
 import pytest  # noqa: E402
-from models import Base, engine, SessionLocal, Device, Rack, Server, TestExecution, AllocationHistory, AuditLog  # noqa: E402
+from models import Base, engine, SessionLocal, BoxConfig, StreamServer, Device, Rack, Server, TestExecution, AllocationHistory, AuditLog  # noqa: E402
 from app import app as sanic_app  # noqa: E402
 from auth import generate_token, ROLE_ENGINEER, ROLE_ADMIN, ROLE_READONLY  # noqa: E402
 from rate_limiter import get_rate_limiter  # noqa: E402
@@ -72,6 +72,8 @@ def clean_database():
         session.query(Device).delete()
         session.query(Rack).delete()
         session.query(Server).delete()
+        session.query(StreamServer).delete()
+        session.query(BoxConfig).delete()
         session.query(AuditLog).delete()
         session.commit()
     except Exception:
@@ -89,6 +91,8 @@ def clean_database():
         session.query(Device).delete()
         session.query(Rack).delete()
         session.query(Server).delete()
+        session.query(StreamServer).delete()
+        session.query(BoxConfig).delete()
         session.query(AuditLog).delete()
         session.commit()
     except Exception:

@@ -72,6 +72,9 @@ class Config:
     LOG_MAX_BYTES = int(os.environ.get("LOG_MAX_BYTES", "10485760"))  # 10MB
     LOG_BACKUP_COUNT = int(os.environ.get("LOG_BACKUP_COUNT", "5"))
     
+    # The setup loaded at each start: stream servers, configurations and boxes
+    SETUP_FILE = os.environ.get("XTS_SETUP_FILE", "").strip()
+    
     # Background task intervals (seconds)
     EXPIRY_CHECK_INTERVAL = int(os.environ.get("EXPIRY_CHECK_INTERVAL", "60"))
     
