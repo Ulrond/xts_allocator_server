@@ -22,7 +22,7 @@
 
 from sanic import Blueprint
 from sanic.response import text, json as json_response
-from models import SessionLocal, Device, Rack
+from models import SessionLocal, Device, PlatformConfig, Rack
 import yaml
 from datetime import datetime, timezone
 
@@ -82,22 +82,31 @@ def _build_platform_profiles(session, devices, request):
     device_refs = {}
     legacy_device_config = {}
 
+    kept = {row.name: row.device_config for row in session.query(PlatformConfig)}
+
+    def settings(device, platform_name):
+        """What a platform's boxes are given: what is kept for it, once someone holds the box,
+        and over that the profile asked for."""
+        asked = request.args.get(f"test_profile_{platform_name}", default_test_profile)
+        base = laid_over({
+            "platform": platform_name,
+            "model": device.model or request.args.get("model", "Unknown"),
+            "soc_vendor": request.args.get(f"soc_vendor_{platform_name}", default_soc_vendor),
+            "target_directory": request.args.get("target_directory", default_target_directory),
+            "prompt": request.args.get("prompt", default_prompt),
+            "test": {
+                "profile": "",
+                "streams_download_url": request.args.get("streams_download_url", default_streams_url)
+            }
+        }, kept.get(platform_name, {}) if device.owner_email else {})
+        return laid_over(base, {"test": {"profile": asked}}) if asked else base
+
     for idx, device in enumerate(devices, 1):
         platform_name = device.platform or "Unknown"
         profile_key = platform_name
 
         if profile_key not in platform_profiles:
-            platform_profiles[profile_key] = {
-                "platform": platform_name,
-                "model": device.model or request.args.get("model", "Unknown"),
-                "soc_vendor": request.args.get(f"soc_vendor_{platform_name}", default_soc_vendor),
-                "target_directory": request.args.get("target_directory", default_target_directory),
-                "prompt": request.args.get("prompt", default_prompt),
-                "test": {
-                    "profile": request.args.get(f"test_profile_{platform_name}", default_test_profile),
-                    "streams_download_url": request.args.get("streams_download_url", default_streams_url)
-                }
-            }
+            platform_profiles[profile_key] = settings(device, platform_name)
 
         cpe_key = f"cpe{idx}"
         device_refs[cpe_key] = {
@@ -110,17 +119,7 @@ def _build_platform_profiles(session, devices, request):
         }
 
         # Backward compatible per-device section for consumers expecting older shape.
-        legacy_device_config[cpe_key] = {
-            "platform": platform_name,
-            "model": device.model or request.args.get("model", "Unknown"),
-            "soc_vendor": request.args.get(f"soc_vendor_{platform_name}", default_soc_vendor),
-            "target_directory": request.args.get("target_directory", default_target_directory),
-            "prompt": request.args.get("prompt", default_prompt),
-            "test": {
-                "profile": request.args.get(f"test_profile_{platform_name}", default_test_profile),
-                "streams_download_url": request.args.get("streams_download_url", default_streams_url)
-            }
-        }
+        legacy_device_config[cpe_key] = settings(device, platform_name)
         config = _held_config(session, device)
         if isinstance(config, dict):
             legacy_device_config[cpe_key] = laid_over(legacy_device_config[cpe_key], config)

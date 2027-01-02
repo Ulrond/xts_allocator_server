@@ -32,7 +32,7 @@ import pytest
 import yaml
 
 import app as server
-from models import BoxConfig, Device, StreamServer
+from models import BoxConfig, Device, PlatformConfig, StreamServer
 
 SETUP = """
 streamers:
@@ -173,6 +173,55 @@ def test_a_change_to_a_server_reaches_every_box_that_uses_it(load, sample_device
         {"do": "change", "what": "stream server", "name": "lab-b", "fields": ["address"]}]
     for device in sample_devices[:2]:
         assert "https://moved.example.com/news/main.m3u8" in streams(allocate({"id": device.id}).json).values()
+
+
+PROFILES = {"repo": "https://git.example.com/profiles", "path": "a", "version": "1.2.0"}
+
+
+def profile_export(test_client, query):
+    response = test_client.get(f"/export/python_raft_device_profile?{query}")[1]
+    assert response.status == 200, response.text
+    return yaml.safe_load(response.text)
+
+
+def test_each_box_of_a_platform_is_given_its_profiles_and_a_boxs_own_go_before(
+        load, sample_devices, allocate, test_client):
+    first, second = sample_devices[:2]
+    names = [f"{each.rack.name}/{each.slot_name}" for each in (first, second)]
+    config = {"device_config": {"prompt": "#", "test": {"profile": PROFILES}}}
+    platforms = {name: config for name in {first.platform, second.platform}}
+    own = {"device_config": {"test": {"profile": "box:/etc"}}}
+    loaded = load({"platforms": platforms, "boxes": {names[0]: {}, names[1]: own}})
+    assert loaded.status == 200, loaded.text
+    for device in (first, second):
+        assert allocate({"id": device.id}).status == 200
+
+    given = profile_export(test_client, f"owner_email={OWNER}")
+    boxes = {each["device_id"]: given["legacyDeviceConfig"][key]
+             for key, each in given["deviceConfig"]["devices"].items()}
+
+    assert given["deviceConfig"]["platformProfiles"][first.platform]["test"]["profile"] == PROFILES
+    assert given["deviceConfig"]["platformProfiles"][first.platform]["test"]["streams_download_url"] == ""
+    assert boxes[first.id]["test"]["profile"] == PROFILES and boxes[first.id]["prompt"] == "#"
+    assert boxes[second.id]["test"]["profile"] == "box:/etc"
+    asked = profile_export(test_client, f"owner_email={OWNER}&test_profile=mine.yaml")
+    assert asked["deviceConfig"]["platformProfiles"][first.platform]["test"]["profile"] == "mine.yaml"
+
+
+def test_a_free_boxs_platform_settings_are_not_given_out(load, sample_devices, test_client):
+    free = sample_devices[0]
+    load({"platforms": {free.platform: {"device_config": {"test": {"profile": PROFILES}}}}})
+
+    given = profile_export(test_client, f"allocation_id={free.id}")
+
+    assert given["deviceConfig"]["platformProfiles"][free.platform]["test"]["profile"] == ""
+
+
+def test_a_platform_left_out_of_the_next_setup_is_removed(load, sample_devices, db_session):
+    load({"platforms": {"a": {"device_config": {"prompt": "#"}}}})
+    load(SETUP)
+
+    assert db_session.query(PlatformConfig).count() == 0
 
 
 def test_another_file_replaces_the_setup_and_deletes_no_box(load, sample_devices, allocate, db_session):
