@@ -20,7 +20,7 @@
 # *
 #****************************************************************************
 
-"""The setup file: stream servers, configurations, and which boxes use them.
+"""The setup file: stream servers, configurations, platforms, and which boxes use them.
 
 It is the whole setup. Loading one replaces the one before it, so a server
 can be switched from one setup to another. Boxes are never deleted."""
@@ -33,7 +33,7 @@ from sqlalchemy import func
 
 from box_setup import check_address, check_name, check_names, check_streams, no_room_for_streams
 from input_validation import ValidationError, parse_yaml, validate_device_config
-from models import BoxConfig, Device, Rack, StreamServer
+from models import BoxConfig, Device, PlatformConfig, Rack, StreamServer
 from routes.device_routes import _coerce_str, normalize_external_equipment
 from routes.utils import normalize_tags
 
@@ -41,6 +41,7 @@ MAX_SETUP = 1024 * 1024
 TEXTS = ("platform", "description", "make", "model", "host_ipv4")
 BOX_FIELDS = (*TEXTS, "tags", "control_uris", "external_equipment", "device_config")
 BOX_KEYS = {*BOX_FIELDS, "streamers", "configs", "default"}
+SECTIONS = ("streamers", "configs", "platforms", "boxes")
 
 
 class SetupError(ValidationError):
@@ -52,7 +53,7 @@ class SetupError(ValidationError):
 
 
 def read_setup(given: Any) -> Dict[str, Dict[str, Any]]:
-    """The three sections of a setup, from YAML text or a mapping."""
+    """The sections of a setup, from YAML text or a mapping."""
     if isinstance(given, str):
         if len(given) > MAX_SETUP:
             raise SetupError([f"the setup is longer than {MAX_SETUP} characters"])
@@ -61,10 +62,10 @@ def read_setup(given: Any) -> Dict[str, Dict[str, Any]]:
         except ValidationError as e:
             raise SetupError([str(e)]) from e
     if not isinstance(given, dict) or not given:
-        raise SetupError(["the setup must have streamers, configs or boxes"])
-    problems = [f"{key}: not a part of a setup" for key in given if key not in ("streamers", "configs", "boxes")]
+        raise SetupError(["the setup must have streamers, configs, platforms or boxes"])
+    problems = [f"{key}: not a part of a setup" for key in given if key not in SECTIONS]
     found = {}
-    for section in ("streamers", "configs", "boxes"):
+    for section in SECTIONS:
         entries = given.get(section) or {}
         if not isinstance(entries, dict):
             problems.append(f"{section}: must be a mapping of names")
@@ -112,6 +113,16 @@ def _config(name, entry, names):
     return {"streamers": streamers, "device_config": config}
 
 
+def _platform(name, entry, names):
+    _unknown(entry, ("device_config",))
+    config = validate_device_config(entry.get("device_config"))
+    if not isinstance(config, dict):
+        raise ValidationError("device_config must be a mapping here")
+    if not isinstance(config.get("test", {}), dict):
+        raise ValidationError("device_config.test must be a mapping")
+    return {"device_config": config}
+
+
 def _box(name, entry, names):
     _unknown(entry, BOX_KEYS)
     place = [part.strip() for part in name.split("/", 1)]
@@ -151,8 +162,9 @@ def load_setup(session, given: Any) -> List[Dict[str, Any]]:
     """Make the database hold this setup, and say what that changed. The
     caller commits it, or rolls it back to have only looked."""
     sections = read_setup(given)
-    problems, wanted = [], {"streamers": {}, "configs": {}, "boxes": {}}
-    for section, check in (("streamers", _streamer), ("configs", _config), ("boxes", _box)):
+    problems, wanted = [], {section: {} for section in SECTIONS}
+    for section, check in (
+            ("streamers", _streamer), ("configs", _config), ("platforms", _platform), ("boxes", _box)):
         for name, entry in sections[section].items():
             try:
                 if section != "boxes":
@@ -169,7 +181,10 @@ def load_setup(session, given: Any) -> List[Dict[str, Any]]:
     def say(do, what, name, fields=None):
         changes.append({"do": do, "what": what, "name": name, **({"fields": fields} if fields else {})})
 
-    for section, model, what in (("streamers", StreamServer, "stream server"), ("configs", BoxConfig, "configuration")):
+    for section, model, what in (
+            ("streamers", StreamServer, "stream server"),
+            ("configs", BoxConfig, "configuration"),
+            ("platforms", PlatformConfig, "platform")):
         rows = {row.name: row for row in session.query(model)}
         for name, values in wanted[section].items():
             if name not in rows:
@@ -239,12 +254,15 @@ def current_setup(session) -> str:
         if device.default_config in (device.configs or []):
             entry["default"] = device.default_config
         boxes[f"{device.rack.name}/{device.slot_name}"] = entry
+    platforms = {p.name: {"device_config": p.device_config}
+                 for p in session.query(PlatformConfig).order_by(PlatformConfig.name)}
     setup = {
         "streamers": {s.name: {"address": s.address, "streams": s.streams}
                       for s in session.query(StreamServer).order_by(StreamServer.name)},
         "configs": {c.name: {"streamers": c.streamers or [],
                              **({"device_config": c.device_config} if c.device_config else {})}
                     for c in session.query(BoxConfig).order_by(BoxConfig.name)},
+        **({"platforms": platforms} if platforms else {}),
         "boxes": boxes,
     }
 

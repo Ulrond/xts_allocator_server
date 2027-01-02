@@ -267,7 +267,7 @@ It is `null` when the slot has none, and in an export when nobody holds the slot
 
 ### Setup file
 
-One YAML file names the stream servers, the configurations, and the boxes that use them.
+One YAML file names the stream servers, the configurations, the platforms, and the boxes that use them.
 
 ```yaml
 streamers:
@@ -287,13 +287,21 @@ configs:
     streamers: [lab-a]
     device_config: {soc_vendor: example}
 
+platforms:
+  reference-a:                       # every box with this platform
+    device_config:
+      test:
+        profile: {repo: https://git.example.com/profiles, path: reference-a, version: 1.2.0}
+
 boxes:
   rack-1/slot-1: {platform: reference-a, configs: [playback, soak], default: playback}
   desk/vm-1: {streamers: [holder]}
 ```
 
 - **What a box is given:** its configuration, then the streams of that configuration's servers and of its own, in `device_config.test.streams`. Its own `device_config` is laid over the named one. Two streams of one name are told apart by their server: `News (lab-b)`.
-- **The file is the whole setup.** A server or configuration it leaves out is removed, and a box it leaves out loses its configurations and streams. No box is deleted, and a field left out of a box keeps its value.
+- **What a platform is given** is in the `python_raft_device_profile` export, in its `platformProfiles` and under each of its boxes in `legacyDeviceConfig`, where the box's own is laid over it. `test_profile` in the request goes before the platform's.
+- **`test.profile`** is where the HAL profiles are. The server gives it out as it is: one path for python_raft, or a place or a list that the client reads.
+- **The file is the whole setup.** A server, configuration or platform it leaves out is removed, and a box it leaves out loses its configurations and streams. No box is deleted, and a field left out of a box keeps its value.
 - **A box not on the server** is added when it has a `platform`. Without one the file is refused, as the name may be a slip.
 - **A box may also have** `description`, `tags`, `make`, `model`, `host_ipv4`, `control_uris`, `external_equipment` and `device_config`.
 - **A file with a fault** changes nothing, and the reply names every fault.

@@ -142,6 +142,15 @@ class BoxConfig(Base):
     device_config = Column(JSON(none_as_null=True), nullable=True)  # A mapping
 
 
+class PlatformConfig(Base):
+    """The device configuration every box of a platform is given, such as its HAL profiles."""
+    __tablename__ = "platform_configs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, nullable=False, unique=True, index=True)  # As the boxes' platform
+    device_config = Column(JSON, nullable=False)  # A mapping
+
+
 class AllocationHistory(Base):
     """Allocation history for audit trail.
     
